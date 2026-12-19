@@ -117,6 +117,7 @@ public static partial class Core
     static readonly HashSet<string> GameDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "steamapps", "Epic Games", "XboxGames", "Riot Games", "GOG Games", "Ubisoft", "EA Games", "Battle.net", "Rockstar Games" };
     // Darin liegen mehrere Spiele, der Ordner gehört also nicht einem Programm allein.
     public static bool IsGameLibrary(string path) { return GameDirs.Contains(Path.GetFileName(path.TrimEnd('\\'))); }
+    public static bool InGameFolder(string path) { return path.Split('\\').Any(GameDirs.Contains); }
     // Ordner direkt auf einem Laufwerk, die Windows oder installierten Programmen gehören.
     static readonly HashSet<string> SystemDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
         "Windows", "Windows.old", "Program Files", "Program Files (x86)", "ProgramData", "WindowsApps", "WpSystem", "System Volume Information", "Recovery" };

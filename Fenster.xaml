@@ -265,8 +265,9 @@
               <TextBlock x:Name="UpdateText" TextWrapping="Wrap" FontSize="12.5" Foreground="{StaticResource Muted}" Margin="6,16,6,4" AutomationProperties.LiveSetting="Polite"/>
               <Button x:Name="UpdateBtn" Content="Nach Updates suchen" FontSize="13" Padding="8,10" Margin="0,4,0,0"/>
             </StackPanel>
-            <StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,0,10"><StackPanel>
               <RadioButton x:Name="Nav0" Style="{StaticResource Nav}" Tag="&#xE80F;" Content="Übersicht" IsChecked="True"/>
+              <RadioButton x:Name="Nav10" Style="{StaticResource Nav}" Tag="&#xE99A;" Content="KI-Check"/>
               <RadioButton x:Name="Nav1" Style="{StaticResource Nav}" Tag="&#xEDA2;" Content="Speicherplatz"/>
               <RadioButton x:Name="Nav2" Style="{StaticResource Nav}" Tag="&#xE74D;" Content="Datenmüll"/>
               <RadioButton x:Name="Nav3" Style="{StaticResource Nav}" Tag="&#xE8A5;" Content="Große Dateien"/>
@@ -276,7 +277,7 @@
               <RadioButton x:Name="Nav5" Style="{StaticResource Nav}" Tag="&#xE7E8;" Content="Autostart"/>
               <RadioButton x:Name="Nav6" Style="{StaticResource Nav}" Tag="&#xE7A7;" Content="Papierkorb"/>
               <RadioButton x:Name="Nav9" Style="{StaticResource Nav}" Tag="&#xE81C;" Content="Verlauf"/>
-            </StackPanel>
+            </StackPanel></ScrollViewer>
           </DockPanel>
         </Border>
 
@@ -385,6 +386,7 @@
           <TextBlock x:Name="DialogTitle" Style="{StaticResource H1}" FontSize="22" TextWrapping="Wrap"/>
           <Image x:Name="DialogImage" MaxHeight="280" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,14,0,0" Visibility="Collapsed"/>
           <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto" Margin="0,12,0,24"><TextBlock x:Name="DialogText" TextWrapping="Wrap" LineHeight="22" Foreground="#C4DAD8"/></ScrollViewer>
+          <PasswordBox x:Name="DialogKey" Visibility="Collapsed" Margin="0,0,0,24" Padding="12,10" FontSize="15" Background="#0B191D" Foreground="#EAF7F5" CaretBrush="#74F2DE" BorderBrush="#8FB0AD" AutomationProperties.Name="API-Schlüssel"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="DialogNo" IsCancel="True" Margin="0,0,10,0"/>
             <Button x:Name="DialogAlt" Margin="0,0,10,0"/>

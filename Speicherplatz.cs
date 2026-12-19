@@ -41,6 +41,7 @@ public class TreeScan
     public long FilesSeen;
     public int Unreadable;
     public bool IsBin;
+    public List<FileInfo> Big;         // gesetzt: sammelt nebenbei alle Dateien ab 100 MB
     public Dictionary<string, TypeSum> Types = new Dictionary<string, TypeSum>(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -121,6 +122,7 @@ public static partial class Core
             node.Files++;
             if (e.LastWriteTime > node.Modified) node.Modified = e.LastWriteTime;
             AddType(types, e.Extension, size, 1);
+            if (scan.Big != null && size >= 100L << 20) lock (scan.Big) scan.Big.Add((FileInfo)e);
         }
         Interlocked.Add(ref scan.FilesSeen, node.Files);
         lock (scan.Types)

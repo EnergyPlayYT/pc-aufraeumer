@@ -11,6 +11,7 @@ Ein kleines Windows-Programm, das zeigt, was Platz belegt, und erst nach Bestät
 - **Papierkorb:** Gelöschtes an den alten Ort zurücklegen, einzeln endgültig löschen oder alles leeren
 - **Verlauf:** was wurde wann frei, welche Ordner wachsen (bleibt auf dem PC)
 - **Erinnerung**, wenn ein Laufwerk fast voll ist (abschaltbar, anfangs aus)
+- **KI-Check:** Qwen3 4B schaut sich über [Ollama](https://ollama.com) direkt auf dem PC die größten Ordner und Dateien an und schlägt vor, was weg kann. Kostenlos, nichts geht ins Internet. Wahlweise mit eigenem API-Schlüssel über Claude, OpenAI, Gemini oder OpenRouter: Dann gehen nach Rückfrage Namen, Größen und Daten an den Anbieter, keine Inhalte. Löschen kann die KI nichts
 - **Autostart:** Programme beim Windows-Start ein- und ausschalten
 - **Offene Programme** auf Wunsch schließen, auch erzwungen, und das Löschen erneut versuchen
 - **Selbst-Update:** sucht beim Start nach einer neuen Version und installiert sie auf Knopfdruck

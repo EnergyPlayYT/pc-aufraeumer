@@ -91,7 +91,7 @@ public partial class App
 
     const double Orb = 290;
     readonly Window win;
-    readonly Page space, junk, big, dup, auto, bin, apps, empty, history;
+    readonly Page space, junk, big, dup, auto, bin, apps, empty, history, ai;
     readonly Page[] pages;
     readonly bool admin = Machine.IsAdmin;
     Page page;                          // null = Übersicht
@@ -137,7 +137,12 @@ public partial class App
         empty = new Page { Title = "Leere Ordner", Intro = "Ordner ohne eine einzige Datei, auch nicht in Unterordnern. Durchsucht persönliche Ordner und alle weiteren Laufwerke, ohne Programm-, Spiele- und Projektordner.",
             ScanText = "Suchen", ExtraText = "Alle auswählen", ActText = "Entfernen", Scan = ScanEmpty, Act = DeleteEmpty, Extra = SelectEmpty };
         history = new Page { Title = "Verlauf", Intro = "Wie viel du freigeräumt hast und welche Ordner wachsen. Das bleibt nur auf diesem PC gespeichert.", ScanText = "Neu laden", Scan = ScanHistory, Template = "PlainRow" };
-        pages = new[] { null, space, junk, big, dup, auto, bin, apps, empty, history };
+        // Tried = true: Der Check dauert lange oder kostet Geld, er startet deshalb nie von selbst.
+        ai = new Page { Title = "KI-Check", ScanText = "Check starten", ExtraText = "KI wählen", ActText = "In den Papierkorb",
+            Template = "JunkRow", Scan = ScanAi, Act = DeleteAi, Extra = () => Run(ChooseAi), Tried = true,
+            Sorts = new[] { new Sort { Label = "Einschätzung", Key = r => (int)r.Tag * 1e15 - r.Bytes }, new Sort { Label = "Größe", Key = r => r.Bytes, Down = true }, new Sort { Label = "Name", Key = r => r.Title.ToLower() } } };
+        DescribeAi();
+        pages = new[] { null, space, junk, big, dup, auto, bin, apps, empty, history, ai };
         junk.Rows = Category.All().Select(c => new Row { Title = c.Name, Sub = "Wird gelöscht: " + c.Deletes, Keep = "Bleibt erhalten: " + c.Keeps, Note = Hint(c), Right = "–", Tag = c, Button = "Ansehen", Enabled = !c.NeedsAdmin || admin, Changed = OnPick })
             .ToList();
         foreach (Row r in junk.Rows) r.SetQuiet(r.Enabled && ((Category)r.Tag).Preselected);
@@ -162,6 +167,7 @@ public partial class App
         Btn("DialogYes").Click += (s, e) => Answer(1);
         Btn("DialogAlt").Click += (s, e) => Answer(2);
         Btn("DialogNo").Click += (s, e) => Answer(0);
+        Get<PasswordBox>("DialogKey").KeyDown += (s, e) => { if (e.Key == Key.Enter) { e.Handled = true; Answer(1); } };
         Get<ListBox>("Rows").AddHandler(Button.ClickEvent, new RoutedEventHandler((s, e) =>
         {
             var b = e.OriginalSource as Button;
@@ -370,7 +376,7 @@ public partial class App
         Btn("ActBtn").Content = page.ActText;
         Btn("ExtraBtn").Content = page.ExtraText;
         Show(Btn("CancelBtn"), cancel != null);
-        Show(Btn("ExtraBtn"), page.Extra != null && (page == space ? tree != null : page.Rows.Count > 0 || page == big && onlyOld));
+        Show(Btn("ExtraBtn"), page.Extra != null && (page == space ? tree != null : page.Rows.Count > 0 || page == ai || page == big && onlyOld));
         Show(Btn("ActBtn"), page.Act != null && !(page == space && (tree == null || showTypes)));
         long bytes = page.Rows.Where(r => r.Checked).Sum(r => r.Bytes);
         int picked = page.Rows.Count(r => r.Checked);
@@ -605,6 +611,7 @@ public partial class App
         Text("DialogTitle", title);
         Text("DialogText", text);
         Show(Get<Image>("DialogImage"), false);
+        Show(Get<PasswordBox>("DialogKey"), false);
         Show(Btn("DialogYes"), yes != null);
         Btn("DialogYes").Content = yes;
         Show(Btn("DialogAlt"), alt != null);
