@@ -53,9 +53,9 @@
       <Setter Property="Background" Value="{StaticResource Liquid}"/><Setter Property="Foreground" Value="#04201D"/>
     </Style>
     <Style x:Key="Flat" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Padding" Value="10,8"/><Setter Property="FontWeight" Value="Normal"/>
+      <Setter Property="Padding" Value="10,8"/><Setter Property="FontWeight" Value="Normal"/><Setter Property="Background" Value="#01FFFFFF"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="B" Background="#01FFFFFF" CornerRadius="12" Padding="{TemplateBinding Padding}"><ContentPresenter VerticalAlignment="Center"/></Border>
+        <Border x:Name="B" Background="{TemplateBinding Background}" CornerRadius="12" Padding="{TemplateBinding Padding}"><ContentPresenter VerticalAlignment="Center"/></Border>
         <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#1AFFFFFF"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -199,7 +199,6 @@
     <DataTemplate x:Key="FolderRow">
       <DockPanel Margin="4,3">
         <CheckBox x:Name="Pick" Style="{StaticResource Check}" IsChecked="{Binding Checked}" IsEnabled="{Binding Enabled}" VerticalAlignment="Center" Margin="0,0,-12,0" AutomationProperties.Name="{Binding Title}"/>
-        <Button x:Name="Show" DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" ToolTip="Im Explorer zeigen" AutomationProperties.Name="Im Explorer zeigen"/>
         <Button x:Name="OpenRow" Style="{StaticResource Flat}" AutomationProperties.Name="{Binding Title}">
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -214,8 +213,9 @@
         </Button>
       </DockPanel>
       <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Marked}" Value="True"><Setter TargetName="OpenRow" Property="Background" Value="#2E74F2DE"/></DataTrigger>
         <DataTrigger Binding="{Binding IsFolder}" Value="True"><Setter TargetName="Ico" Property="Foreground" Value="#74F2DE"/></DataTrigger>
-        <DataTrigger Binding="{Binding Pickable}" Value="False"><Setter TargetName="Pick" Property="Visibility" Value="Collapsed"/><Setter TargetName="Show" Property="Visibility" Value="Collapsed"/><Setter TargetName="OpenRow" Property="IsHitTestVisible" Value="False"/><Setter TargetName="OpenRow" Property="Focusable" Value="False"/></DataTrigger>
+        <DataTrigger Binding="{Binding Pickable}" Value="False"><Setter TargetName="Pick" Property="Visibility" Value="Collapsed"/><Setter TargetName="OpenRow" Property="IsHitTestVisible" Value="False"/><Setter TargetName="OpenRow" Property="Focusable" Value="False"/></DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
     <DataTemplate x:Key="SwitchRow">
@@ -360,6 +360,7 @@
       <Border Style="{StaticResource Panel}" Background="#122429" Width="500" VerticalAlignment="Center" Padding="30,26">
         <StackPanel>
           <TextBlock x:Name="DialogTitle" Style="{StaticResource H1}" FontSize="22" TextWrapping="Wrap"/>
+          <Image x:Name="DialogImage" MaxHeight="280" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,14,0,0" Visibility="Collapsed"/>
           <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto" Margin="0,12,0,24"><TextBlock x:Name="DialogText" TextWrapping="Wrap" LineHeight="22" Foreground="#C4DAD8"/></ScrollViewer>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="DialogNo" IsCancel="True" Margin="0,0,10,0"/>

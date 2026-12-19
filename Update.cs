@@ -17,7 +17,7 @@ public class UpdateInfo { public Version Version; public string Sha256; }
 
 public static class Updater
 {
-    public const string Current = "1.4.0.0";
+    public const string Current = "1.5.0.0";
 
     // Ordner im Netz mit version.txt und PC-Aufraeumer.exe, mit / am Ende.
     // version.txt: 1. Zeile Version (z. B. 1.4.0.0), 2. Zeile SHA-256 der EXE.

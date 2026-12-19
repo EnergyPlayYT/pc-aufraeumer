@@ -34,6 +34,7 @@ public class Row : INotifyPropertyChanged
     public string Icon { get; set; }
     public double Percent { get; set; }
     public bool IsFolder { get; set; }
+    public bool Marked { get; set; }    // über „Zeigen“ gesuchte Datei
     public bool Pickable { get; set; }  // false: keine Auswahl anbieten (Dateitypen)
     public bool Enabled { get; set; }
     public long Bytes;
@@ -147,15 +148,14 @@ public partial class App
             var row = (Row)b.DataContext;
             if (row.Tag is Category) ViewCategory((Category)row.Tag);
             else if (b.Name == "OpenRow") OpenRow(row);
-            else if (row.IsFolder) Start("explorer.exe", "\"" + row.Path + "\"");
-            else Start("explorer.exe", "/select,\"" + row.Path + "\"");
+            else ViewFolders(Path.GetDirectoryName(row.Path), new[] { Path.GetDirectoryName(row.Path) }, row.Path);
         }));
         Btn("MapUp").Click += (s, e) => GoUp();
         Btn("CsvBtn").Click += (s, e) => ExportCsv();
         Get<Canvas>("Map").SizeChanged += (s, e) => DrawMap();
         // Zurück wie im Explorer: Rücktaste oder Zurück-Taste der Maus.
-        win.PreviewKeyDown += (s, e) => { if (e.Key == Key.Back && GoUp()) e.Handled = true; };
-        win.PreviewMouseDown += (s, e) => { if (e.ChangedButton == MouseButton.XButton1 && GoUp()) e.Handled = true; };
+        win.PreviewKeyDown += (s, e) => { if (e.Key == Key.Back && answer == null && GoUp()) e.Handled = true; };
+        win.PreviewMouseDown += (s, e) => { if (e.ChangedButton == MouseButton.XButton1 && answer == null && GoUp()) e.Handled = true; };
 
         // Maximierte Fenster ohne Rahmen ragen sonst über den Bildschirmrand.
         win.StateChanged += (s, e) => Get<Grid>("Root").Margin = new Thickness(win.WindowState == WindowState.Maximized ? 7 : 0);
@@ -548,6 +548,7 @@ public partial class App
         answer = new TaskCompletionSource<bool>();
         Text("DialogTitle", title);
         Text("DialogText", text);
+        Show(Get<Image>("DialogImage"), false);
         Show(Btn("DialogYes"), yes != null);
         Btn("DialogYes").Content = yes;
         Btn("DialogNo").Content = no;

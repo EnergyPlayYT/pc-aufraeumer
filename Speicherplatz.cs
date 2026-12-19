@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Path = System.IO.Path;
 
@@ -22,6 +23,8 @@ public class FolderNode
     public long Bytes, Files;
     public DateTime Modified;
     public List<FolderNode> Children = new List<FolderNode>();
+    public List<Row> Items;            // gesetzt: diese Dateien zeigen, statt den Ordner zu lesen (Papierkorb)
+    public string Origin;              // Papierkorb: Ordner, aus dem gelöscht wurde
 
     // Nach dem Löschen: zieht die Größe hier und in allen Ordnern darüber ab.
     public void Subtract(long bytes, long files)
@@ -37,6 +40,7 @@ public class TreeScan
     public FolderNode Root;
     public long FilesSeen;
     public int Unreadable;
+    public bool IsBin;
     public Dictionary<string, TypeSum> Types = new Dictionary<string, TypeSum>(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -54,6 +58,38 @@ public static partial class Core
                 n.Name = p;
                 AddChild(scan.Root, n);
             }
+        }
+        token.ThrowIfCancellationRequested();
+    }
+
+    // Liest den Papierkorb über die Windows-Shell, denn auf der Platte heißen die Dateien dort nur „$R…“.
+    public static void ScanBin(TreeScan scan, CancellationToken token)
+    {
+        scan.IsBin = true;
+        scan.Root = new FolderNode { Name = "Papierkorb", Items = new List<Row>() };
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+        dynamic bin = shell.NameSpace(10);
+        foreach (dynamic item in bin.Items())
+        {
+            token.ThrowIfCancellationRequested();
+            string path = item.Path, name = item.Name, origin = bin.GetDetailsOf(item, 1);
+            if (Directory.Exists(path))
+            {
+                FolderNode n = ScanFolder(new DirectoryInfo(path), scan.Root, scan, token, 0);
+                n.Name = name;
+                n.Origin = origin;
+                AddChild(scan.Root, n);
+                continue;
+            }
+            var f = new FileInfo(path);
+            if (!f.Exists) continue;
+            if (!name.EndsWith(f.Extension, StringComparison.OrdinalIgnoreCase)) name += f.Extension;   // Windows blendet Endungen aus
+            long size = SizeOnDisk(f);
+            scan.Root.Items.Add(new Row { Title = name, Path = path, Bytes = size, Date = f.LastWriteTime, Sub = "war in " + origin });
+            scan.Root.Bytes += size;
+            scan.Root.Files++;
+            scan.FilesSeen++;
+            AddType(scan.Types, f.Extension, size, 1);
         }
         token.ThrowIfCancellationRequested();
     }
@@ -147,16 +183,22 @@ public partial class App
     FolderNode folder;      // gerade geöffneter Ordner
     bool showTypes;
 
-    void ViewFolders(string name, string[] paths)
+    void ViewFolders(string name, string[] paths, string mark = null)
     {
         if (busy != null) return;
         Get<RadioButton>("Nav1").IsChecked = true;
-        Run(() => ScanFolders(name, paths));
+        Run(() => ScanFolders(name, paths, mark));
     }
 
     void ViewCategory(Category c)
     {
-        if (c.Bin) { Start("explorer.exe", "shell:RecycleBinFolder"); return; }
+        if (c.Bin)
+        {
+            if (busy != null) return;
+            Get<RadioButton>("Nav1").IsChecked = true;
+            Run(() => ScanInto("Papierkorb", (scan, t) => OnShellThread(() => Core.ScanBin(scan, t)), null));
+            return;
+        }
         ViewFolders(c.Name, c.Roots.Where(Directory.Exists).ToArray());
     }
 
@@ -166,18 +208,41 @@ public partial class App
             if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK) await ScanFolders(d.SelectedPath, new[] { d.SelectedPath });
     }
 
-    async Task ScanFolders(string name, string[] paths)
+    // Die Windows-Shell verlangt einen eigenen STA-Thread.
+    static void OnShellThread(Action work)
+    {
+        Exception error = null;
+        var thread = new Thread(() => { try { work(); } catch (Exception ex) { error = ex; } });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+        thread.Join();
+        if (error is OperationCanceledException) throw new OperationCanceledException();
+        if (error != null) throw new InvalidOperationException(error.Message, error);
+    }
+
+    Task ScanFolders(string name, string[] paths, string mark = null)
+    {
+        return ScanInto(name, (scan, t) => Core.ScanTree(scan, name, paths, t), mark);
+    }
+
+    async Task ScanInto(string name, Action<TreeScan, CancellationToken> work, string mark)
     {
         var scan = new TreeScan();
         var ticker = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         ticker.Tick += (s, e) => { if (cancel != null) Busy("Scanne " + name + " … " + Interlocked.Read(ref scan.FilesSeen).ToString("N0") + " Dateien"); };
         ticker.Start();
-        try { await Cancellable("Scanne " + name + " …", t => { Core.ScanTree(scan, name, paths, t); return true; }); }
+        try { await Cancellable("Scanne " + name + " …", t => { work(scan, t); return true; }); }
         finally { ticker.Stop(); }
         tree = scan;
         space.Scanned = true;
-        space.Empty = "Dieser Ordner ist leer.";
+        space.Empty = scan.IsBin ? "Der Papierkorb ist leer." : "Dieser Ordner ist leer.";
         OpenFolder(tree.Root);
+        Row found = mark == null ? null : space.Rows.FirstOrDefault(r => mark.Equals(r.Path, StringComparison.OrdinalIgnoreCase));
+        if (found == null) return;
+        found.Marked = true;
+        found.Refresh();
+        if (page == space) Get<ListBox>("Rows").ScrollIntoView(found);
     }
 
     void OpenFolder(FolderNode n)
@@ -186,8 +251,9 @@ public partial class App
         showTypes = false;
         space.ExtraText = "Dateitypen";
         var rows = n.Children.Select(c => new Row { Title = c.Name, Path = c.Path, Bytes = c.Bytes, Date = c.Modified, Tag = c, IsFolder = true, Icon = "\uE8B7",
-            Sub = c.Files.ToString("N0") + " Dateien" + (c.Files > 0 ? "  ·  geändert " + c.Modified.ToString("dd.MM.yyyy") : "") }).ToList();
-        if (n.Path != null)
+            Sub = (c.Origin != null ? "war in " + c.Origin + "  ·  " : "") + c.Files.ToString("N0") + " Dateien" + (c.Files > 0 ? "  ·  geändert " + c.Modified.ToString("dd.MM.yyyy") : "") }).ToList();
+        if (n.Items != null) rows.AddRange(n.Items.Select(i => new Row { Title = i.Title, Path = i.Path, Bytes = i.Bytes, Date = i.Date, Sub = i.Sub, Icon = "\uE8A5" }));
+        else if (n.Path != null)
         {
             try
             {
@@ -201,11 +267,12 @@ public partial class App
             r.Right = Core.Size(r.Bytes);
             r.Percent = n.Bytes > 0 ? Math.Min(100, 100.0 * r.Bytes / n.Bytes) : 0;
             r.Enabled = !Core.IsProtected(r.Path);
-            if (!r.Enabled) r.Sub = "Geschützt  ·  " + r.Sub;
+            if (!r.Enabled && !tree.IsBin) r.Sub = "Geschützt  ·  " + r.Sub;
             r.Changed = OnPick;
         }
         space.Status = Core.Size(n.Bytes) + " in " + n.Files.ToString("N0") + " Dateien." +
-            (tree.Unreadable > 0 ? " " + tree.Unreadable.ToString("N0") + " Ordner waren nicht lesbar" + (admin ? "." : ", als Administrator siehst du mehr.") : "");
+            (tree.Unreadable > 0 ? " " + tree.Unreadable.ToString("N0") + " Ordner waren nicht lesbar" + (admin ? "." : ", als Administrator siehst du mehr.") : "") +
+            (tree.IsBin ? " Leeren kannst du den Papierkorb auf der Seite „Datenmüll“." : "");
         ShowRows(rows);
     }
 
@@ -219,7 +286,35 @@ public partial class App
     void OpenRow(Row r)
     {
         if (r.IsFolder) OpenFolder((FolderNode)r.Tag);
-        else Start("explorer.exe", "/select,\"" + r.Path + "\"");
+        else ShowFile(r);
+    }
+
+    // Angaben zu einer Datei, bei Bildern mit Vorschau. Die Datei selbst wird nicht ausgeführt.
+    void ShowFile(Row r)
+    {
+        if (answer != null || busy != null) return;
+        bool bin = tree != null && tree.IsBin && folder.Parent == null;
+        Ask(r.Title, "Größe: " + r.Right + "\nGeändert: " + r.Date.ToString("dd.MM.yyyy HH:mm") + "\n" + (bin ? "Papierkorb, " + r.Sub : "Ordner: " + Path.GetDirectoryName(r.Path)), null, "Schließen");
+        if (r.Bytes == 0 || r.Bytes > 60 << 20 || !new[] { ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".ico" }.Contains(Path.GetExtension(r.Path).ToLowerInvariant())) return;
+        try
+        {
+            var picture = new BitmapImage();
+            picture.BeginInit();
+            picture.CacheOption = BitmapCacheOption.OnLoad;   // Datei danach nicht gesperrt halten
+            picture.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+            picture.DecodePixelWidth = 440;
+            picture.UriSource = new Uri(r.Path);
+            picture.EndInit();
+            Get<Image>("DialogImage").Source = picture;
+            Show(Get<Image>("DialogImage"), true);
+        }
+        catch (Exception) { }   // kaputtes oder unbekanntes Bild: nur die Angaben zeigen
+    }
+
+    // Ordner über dem gescannten Bereich, null bei Laufwerken, Papierkorb und Sammelansichten.
+    string Above(FolderNode n)
+    {
+        return n.Parent != null || n.Path == null ? null : Path.GetDirectoryName(n.Path.TrimEnd('\\'));
     }
 
     bool GoUp()
@@ -227,6 +322,7 @@ public partial class App
         if (page != space || busy != null || tree == null) return false;
         if (showTypes) OpenFolder(folder);
         else if (folder.Parent != null) OpenFolder(folder.Parent);
+        else if (Above(folder) != null) ViewFolders(Above(folder), new[] { Above(folder) }, folder.Path);
         return true;
     }
 
@@ -287,6 +383,15 @@ public partial class App
             crumbs.Children.Insert(0, b);
             if (n.Parent != null) crumbs.Children.Insert(0, new TextBlock { Text = "›", Foreground = (Brush)win.FindResource("Muted"), VerticalAlignment = VerticalAlignment.Center });
         }
+        // Auch die Ordner über dem gescannten Bereich sind erreichbar, sie werden dann neu gescannt.
+        for (string up = tree == null ? null : Above(tree.Root); up != null; up = Path.GetDirectoryName(up))
+        {
+            string target = up, label = Path.GetFileName(up);
+            var b = new Button { Content = label == "" ? up.TrimEnd('\\') : label, Style = (Style)win.FindResource("Flat"), Padding = new Thickness(8, 6, 8, 6), FontSize = 13, Foreground = (Brush)win.FindResource("Muted"), ToolTip = "Diesen Ordner scannen" };
+            b.Click += (s, e) => ViewFolders(target, new[] { target });
+            crumbs.Children.Insert(0, new TextBlock { Text = "›", Foreground = (Brush)win.FindResource("Muted"), VerticalAlignment = VerticalAlignment.Center });
+            crumbs.Children.Insert(0, b);
+        }
         Get<ScrollViewer>("CrumbScroll").ScrollToRightEnd();
         DrawMap();
     }
@@ -299,7 +404,7 @@ public partial class App
         if (tree != null)
         {
             Text("MapTitle", folder.Name.TrimEnd('\\') + "  ·  " + Core.Size(folder.Bytes));
-            Btn("MapUp").IsEnabled = folder.Parent != null;
+            Btn("MapUp").IsEnabled = folder.Parent != null || Above(folder) != null;
         }
         if (page != space || tree == null || showTypes || map.ActualWidth < 20 || map.ActualHeight < 20) return;
         var rows = space.Rows.Where(r => r.Bytes > 0).OrderByDescending(r => r.Bytes).Take(40).ToList();

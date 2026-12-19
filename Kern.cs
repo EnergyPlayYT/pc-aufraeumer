@@ -264,7 +264,14 @@ public static class Shell
         var i = new RecycleInfo();
         i.Size = Marshal.SizeOf(typeof(RecycleInfo));
         var r = new ScanResult();
-        if (SHQueryRecycleBin(null, ref i) == 0) { r.Bytes = i.Bytes; r.Count = i.Items; }
+        if (SHQueryRecycleBin(null, ref i) != 0) return r;
+        r.Count = i.Items;
+        // Windows zählt auch Platz mit, den Sparse-Dateien (z. B. abgebrochene Downloads) nur vortäuschen. Deshalb selbst messen.
+        string user = WindowsIdentity.GetCurrent().User.Value;
+        string[] bins = DriveInfo.GetDrives().Where(d => d.IsReady).Select(d => Path.Combine(d.Name, "$Recycle.Bin", user)).Where(Directory.Exists).ToArray();
+        var scan = new TreeScan();
+        Core.ScanTree(scan, "", bins, CancellationToken.None);
+        r.Bytes = scan.Root.Bytes;
         return r;
     }
 
