@@ -25,6 +25,8 @@ public class Row : INotifyPropertyChanged
 {
     public string Title { get; set; }
     public string Sub { get; set; }
+    public string Keep { get; set; }    // was beim Löschen erhalten bleibt
+    public string Note { get; set; }    // Hinweis, der Aufmerksamkeit braucht
     public string Right { get; set; }
     public string Head { get; set; }    // Überschrift über dem ersten Eintrag einer Gruppe
     public string Path { get; set; }
@@ -35,6 +37,7 @@ public class Row : INotifyPropertyChanged
     public bool Pickable { get; set; }  // false: keine Auswahl anbieten (Dateitypen)
     public bool Enabled { get; set; }
     public long Bytes;
+    public DateTime Date;
     public object Tag;
     public Action<Row> Changed;
     bool isChecked;
@@ -52,8 +55,22 @@ public class Row : INotifyPropertyChanged
     public event PropertyChangedEventHandler PropertyChanged;
 }
 
+public class Sort
+{
+    public string Label;
+    public Func<Row, IComparable> Key;
+    public bool Down;                   // absteigend
+
+    public static Sort[] Files()
+    {
+        return new[] { new Sort { Label = "Größe", Key = r => r.Bytes, Down = true }, new Sort { Label = "Name", Key = r => r.Title.ToLower() }, new Sort { Label = "Datum", Key = r => r.Date, Down = true } };
+    }
+}
+
 public class Page
 {
+    public Sort[] Sorts;                // null = feste Reihenfolge
+    public int SortBy;
     public string Title, Intro, Empty, Status = "", ScanText, ExtraText, ActText;
     public string Template = "CheckRow";
     public List<Row> Rows = new List<Row>();
@@ -86,20 +103,21 @@ public partial class App
         using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Fenster.xaml"))
             win = (Window)XamlReader.Load(s);
 
-        space = new Page { Title = "Speicherplatz", Intro = "Klicke auf einen Ordner, um zu sehen, was darin liegt. Ausgewähltes kommt in den Papierkorb.",
+        space = new Page { Title = "Speicherplatz", Intro = "Klicke auf einen Ordner oder eine Kachel, um zu sehen, was darin liegt. Ausgewähltes kommt in den Papierkorb.",
             Empty = "Scanne ein Laufwerk oder wähle einen einzelnen Ordner.", ScanText = "Ordner wählen", ExtraText = "Dateitypen", ActText = "In den Papierkorb",
-            Template = "FolderRow", Scan = PickFolder, Act = DeleteFromFolder, Extra = ToggleTypes };
-        junk = new Page { Title = "Datenmüll", Intro = "Was hier gelöscht wird, ist endgültig weg. Persönliche Dateien sind nicht dabei.",
-            ScanText = "Analysieren", ActText = "Aufräumen", Scan = ScanJunk, Act = CleanJunk, Status = "Noch nicht analysiert." };
+            Template = "FolderRow", Scan = PickFolder, Act = DeleteFromFolder, Extra = ToggleTypes, Sorts = Sort.Files() };
+        junk = new Page { Title = "Datenmüll", Intro = "Unter jedem Punkt steht genau, was gelöscht wird und was bleibt. Gelöscht wird erst, wenn du auf „Aufräumen“ klickst und bestätigst, dann aber endgültig.",
+            Template = "JunkRow", ScanText = "Analysieren", ActText = "Aufräumen", Scan = ScanJunk, Act = CleanJunk, Status = "Noch nicht analysiert." };
         big = new Page { Title = "Große Dateien", Intro = "Dateien ab 100 MB in deinen persönlichen Ordnern und auf allen weiteren Laufwerken. Ausgewähltes kommt in den Papierkorb.",
-            Empty = "Starte die Suche, um die größten Platzfresser zu sehen.", ScanText = "Suchen", ActText = "In den Papierkorb", Scan = ScanBig, Act = DeleteBig };
+            Empty = "Starte die Suche, um die größten Platzfresser zu sehen.", ScanText = "Suchen", ActText = "In den Papierkorb", Scan = ScanBig, Act = DeleteBig, Sorts = Sort.Files() };
         dup = new Page { Title = "Duplikate", Intro = "Fotos, Videos, Musik, Dokumente, Archive und Installationsdateien ab 1 MB mit exakt gleichem Inhalt. Durchsucht persönliche Ordner und alle weiteren Laufwerke, ohne Programm-, Spiele- und Projektordner.",
             Empty = "Starte die Suche, um doppelte Dateien zu finden. Das kann einige Minuten dauern.", ScanText = "Suchen", ExtraText = "Kopien auswählen",
             ActText = "In den Papierkorb", Scan = ScanDup, Act = DeleteDup, Extra = SelectCopies };
         auto = new Page { Title = "Autostart", Intro = "Programme, die mit Windows starten. Ausschalten löscht nichts und lässt sich jederzeit rückgängig machen.",
-            Empty = "Keine Autostart-Programme gefunden.", ScanText = "Neu laden", Scan = ScanAuto, Template = "SwitchRow" };
+            Empty = "Keine Autostart-Programme gefunden.", ScanText = "Neu laden", Scan = ScanAuto, Template = "SwitchRow",
+            Sorts = new[] { new Sort { Label = "Name", Key = r => r.Title.ToLower() }, new Sort { Label = "An/Aus", Key = r => r.Checked, Down = true } } };
         pages = new[] { null, space, junk, big, dup, auto };
-        junk.Rows = Category.All().Select(c => new Row { Title = c.Name, Sub = Hint(c), Right = "–", Tag = c, Button = "Ansehen", Enabled = !c.NeedsAdmin || admin, Changed = OnPick })
+        junk.Rows = Category.All().Select(c => new Row { Title = c.Name, Sub = "Wird gelöscht: " + c.Deletes, Keep = "Bleibt erhalten: " + c.Keeps, Note = Hint(c), Right = "–", Tag = c, Button = "Ansehen", Enabled = !c.NeedsAdmin || admin, Changed = OnPick })
             .ToList();
         foreach (Row r in junk.Rows) r.SetQuiet(r.Enabled && ((Category)r.Tag).Preselected);
 
@@ -132,6 +150,7 @@ public partial class App
             else if (row.IsFolder) Start("explorer.exe", "\"" + row.Path + "\"");
             else Start("explorer.exe", "/select,\"" + row.Path + "\"");
         }));
+        Btn("MapUp").Click += (s, e) => GoUp();
         Btn("CsvBtn").Click += (s, e) => ExportCsv();
         Get<Canvas>("Map").SizeChanged += (s, e) => DrawMap();
         // Zurück wie im Explorer: Rücktaste oder Zurück-Taste der Maus.
@@ -156,10 +175,11 @@ public partial class App
         RefreshLive();
     }
 
+    // Was der Reinigung im Weg steht, sonst null.
     string Hint(Category c)
     {
-        if (c.NeedsAdmin && !admin) return "Nur als Administrator";
-        return c.Blocked ? "Programm ist noch offen, bitte zuerst schließen" : c.Info;
+        if (c.NeedsAdmin && !admin) return "Geht nur, wenn du die App als Administrator startest.";
+        return c.Blocked ? "Noch geöffnet. Bitte zuerst schließen, sonst wird dieser Punkt übersprungen." : null;
     }
 
     // ---------- Übersicht ----------
@@ -279,12 +299,41 @@ public partial class App
     void Render()
     {
         if (page == null) return;
+        SortRows();
         var rows = Get<ListBox>("Rows");
         rows.ItemTemplate = (DataTemplate)win.FindResource(page.Template);
         if (rows.ItemsSource != page.Rows) rows.ItemsSource = page.Rows;
         Text("Empty", page.Rows.Count == 0 ? page.Empty : "");
         RenderSpace();
         RenderFooter();
+    }
+
+    // Beim Umschalten eines Eintrags wird bewusst nicht neu sortiert, damit er nicht unter der Maus wegspringt.
+    void SortRows()
+    {
+        var bar = Get<StackPanel>("SortBar");
+        Show(bar, page.Sorts != null && page.Rows.Count > 1);
+        if (page.Sorts == null) return;
+        Sort by = page.Sorts[page.SortBy];
+        page.Rows = (by.Down ? page.Rows.OrderByDescending(by.Key) : page.Rows.OrderBy(by.Key)).ThenBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+        bar.Children.Clear();
+        bar.Children.Add(new TextBlock { Text = "Sortieren:", FontSize = 13, Foreground = (Brush)win.FindResource("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+        for (int i = 0; i < page.Sorts.Length; i++)
+        {
+            int n = i;
+            bool on = i == page.SortBy;
+            var b = new Button { Style = (Style)win.FindResource("Flat"), Content = page.Sorts[i].Label + (on ? by.Down ? " ↓" : " ↑" : ""), FontSize = 13, Padding = new Thickness(10, 5, 10, 5), ToolTip = on ? "Reihenfolge umkehren" : null };
+            if (on) { b.Foreground = (Brush)win.FindResource("Aqua"); b.FontWeight = FontWeights.SemiBold; }
+            b.Click += (s, e) =>
+            {
+                if (busy != null) return;
+                if (n == page.SortBy) page.Sorts[n].Down = !page.Sorts[n].Down;
+                page.SortBy = n;
+                Render();
+                Get<ListBox>("Rows").ScrollIntoView(page.Rows[0]);
+            };
+            bar.Children.Add(b);
+        }
     }
 
     void RenderFooter()
@@ -342,7 +391,7 @@ public partial class App
         foreach (Row r in junk.Rows)
         {
             var c = (Category)r.Tag;
-            r.Sub = Hint(c);
+            r.Note = Hint(c);
             if (r.Enabled)
             {
                 Busy("Prüfe: " + c.Name + " …");
@@ -365,7 +414,7 @@ public partial class App
         chosen = chosen.Except(open).ToList();
         string note = open.Count == 0 ? "" : "\n\nÜbersprungen, weil das Programm noch offen ist:\n" + string.Join("\n", open.Select(c => c.Name));
         if (chosen.Count == 0) { await Ask("Noch nichts zu löschen", note.Trim(), null, "Verstanden"); return; }
-        if (!await Ask("Endgültig löschen?", string.Join("\n", chosen.Select(c => c.Name + " (" + Core.Size(c.Scan.Bytes) + ")")) + note, "Löschen", "Abbrechen")) return;
+        if (!await Ask("Endgültig löschen?", string.Join("\n\n", chosen.Select(c => c.Name + " (" + Core.Size(c.Scan.Bytes) + ")\n" + c.Deletes)) + note, "Löschen", "Abbrechen")) return;
 
         long freed = 0; int skipped = 0; bool binFailed = false;
         foreach (Category c in chosen)
@@ -397,7 +446,7 @@ public partial class App
 
     Row FileRow(FileInfo f, object tag, string note)
     {
-        return new Row { Title = f.Name, Sub = note + f.LastWriteTime.ToString("dd.MM.yyyy") + "  ·  " + f.DirectoryName, Right = Core.Size(Core.SizeOnDisk(f)), Bytes = Core.SizeOnDisk(f), Path = f.FullName, Button = "Zeigen", Tag = tag, Changed = OnPick };
+        return new Row { Title = f.Name, Sub = note + f.LastWriteTime.ToString("dd.MM.yyyy") + "  ·  " + f.DirectoryName, Right = Core.Size(Core.SizeOnDisk(f)), Bytes = Core.SizeOnDisk(f), Date = f.LastWriteTime, Path = f.FullName, Button = "Zeigen", Tag = tag, Changed = OnPick };
     }
 
     async Task ScanBig()
@@ -441,14 +490,13 @@ public partial class App
     async Task DeleteDup()
     {
         var chosen = dup.Rows.Where(r => r.Checked).ToList();
-        // Von jeder Gruppe muss eine nicht ausgewählte, unveränderte Datei übrig bleiben.
-        bool safe = await Task.Run(() => dup.Rows.GroupBy(r => r.Tag).Where(g => g.Any(r => r.Checked)).All(g => g.Any(r => !r.Checked && Unchanged(r, (List<FileInfo>)g.Key))));
-        if (!safe)
-        {
-            await Ask("Ein Exemplar muss bleiben", "In mindestens einer Gruppe würde keine Datei übrig bleiben, oder die verbleibende wurde inzwischen geändert. Entferne dort ein Häkchen oder suche neu.", null, "Verstanden");
-            return;
-        }
-        await Recycle(dup, chosen, ScanDup);
+        // Gruppen, von denen danach keine unveränderte Datei mehr da wäre: warnen, aber die Entscheidung überlassen.
+        List<string> lost = await Task.Run(() => dup.Rows.GroupBy(r => r.Tag).Where(g => g.Any(r => r.Checked) && !g.Any(r => !r.Checked && Unchanged(r, (List<FileInfo>)g.Key)))
+            .Select(g => g.First().Title).ToList());
+        if (lost.Count == 0) { await Recycle(dup, chosen, ScanDup); return; }
+        string text = "Von diesen Dateien bleibt danach kein Exemplar übrig:\n\n" + string.Join("\n", lost.Take(10)) + (lost.Count > 10 ? "\n… und " + (lost.Count - 10) + " weitere" : "") +
+            "\n\nInsgesamt " + (chosen.Count == 1 ? "kommt 1 Datei" : "kommen " + chosen.Count + " Dateien") + " in den Papierkorb. Von dort kannst du sie zurückholen, bis er geleert wird.";
+        if (await Ask("Wirklich alle Exemplare löschen?", text, "Trotzdem löschen", "Abbrechen")) await Recycle(dup, chosen, ScanDup, true);
     }
 
     static bool Unchanged(Row r, List<FileInfo> group)
@@ -458,10 +506,10 @@ public partial class App
         return now.Exists && now.Length == old.Length && now.LastWriteTimeUtc == old.LastWriteTimeUtc;
     }
 
-    async Task Recycle(Page p, List<Row> chosen, Func<Task> rescan)
+    async Task Recycle(Page p, List<Row> chosen, Func<Task> rescan, bool confirmed = false)
     {
         string names = string.Join("\n", chosen.Take(10).Select(r => (r.IsFolder ? "Ordner " : "") + r.Title + " (" + r.Right + ")")) + (chosen.Count > 10 ? "\n… und " + (chosen.Count - 10) + " weitere" : "");
-        if (!await Ask((chosen.Count == 1 ? "1 Eintrag" : chosen.Count + " Einträge") + " in den Papierkorb?", names, "Verschieben", "Abbrechen")) return;
+        if (!confirmed && !await Ask((chosen.Count == 1 ? "1 Eintrag" : chosen.Count + " Einträge") + " in den Papierkorb?", names, "Verschieben", "Abbrechen")) return;
         Busy("Verschiebe in den Papierkorb …");
         Shell.ToRecycleBin(new WindowInteropHelper(win).Handle, chosen.Select(r => r.Path));
         int moved = chosen.Count(r => !Exists(r.Path));

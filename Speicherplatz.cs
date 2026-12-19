@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Path = System.IO.Path;
 
@@ -184,13 +185,13 @@ public partial class App
         folder = n;
         showTypes = false;
         space.ExtraText = "Dateitypen";
-        var rows = n.Children.Select(c => new Row { Title = c.Name, Path = c.Path, Bytes = c.Bytes, Tag = c, IsFolder = true, Icon = "\uE8B7",
+        var rows = n.Children.Select(c => new Row { Title = c.Name, Path = c.Path, Bytes = c.Bytes, Date = c.Modified, Tag = c, IsFolder = true, Icon = "\uE8B7",
             Sub = c.Files.ToString("N0") + " Dateien" + (c.Files > 0 ? "  ·  geändert " + c.Modified.ToString("dd.MM.yyyy") : "") }).ToList();
         if (n.Path != null)
         {
             try
             {
-                rows.AddRange(new DirectoryInfo(n.Path).GetFiles().Select(f => new Row { Title = f.Name, Path = f.FullName, Bytes = Core.SizeOnDisk(f), Icon = "\uE8A5",
+                rows.AddRange(new DirectoryInfo(n.Path).GetFiles().Select(f => new Row { Title = f.Name, Path = f.FullName, Bytes = Core.SizeOnDisk(f), Date = f.LastWriteTime, Icon = "\uE8A5",
                     Sub = "geändert " + f.LastWriteTime.ToString("dd.MM.yyyy") }));
             }
             catch (Exception) { }   // kein Zugriff: die Statuszeile nennt die Zahl gesperrter Ordner
@@ -210,7 +211,7 @@ public partial class App
 
     void ShowRows(IEnumerable<Row> rows)
     {
-        space.Rows = rows.OrderByDescending(r => r.Bytes).ToList();
+        space.Rows = rows.ToList();
         Render();
         if (page == space && space.Rows.Count > 0) Get<ListBox>("Rows").ScrollIntoView(space.Rows[0]);
     }
@@ -295,8 +296,13 @@ public partial class App
     {
         var map = Get<Canvas>("Map");
         map.Children.Clear();
+        if (tree != null)
+        {
+            Text("MapTitle", folder.Name.TrimEnd('\\') + "  ·  " + Core.Size(folder.Bytes));
+            Btn("MapUp").IsEnabled = folder.Parent != null;
+        }
         if (page != space || tree == null || showTypes || map.ActualWidth < 20 || map.ActualHeight < 20) return;
-        var rows = space.Rows.Where(r => r.Bytes > 0).Take(40).ToList();
+        var rows = space.Rows.Where(r => r.Bytes > 0).OrderByDescending(r => r.Bytes).Take(40).ToList();
         List<Rect> tiles = Squarify(rows.Select(r => (double)r.Bytes).ToList(), new Rect(0, 0, map.ActualWidth, map.ActualHeight));
         for (int i = 0; i < rows.Count; i++)
         {
@@ -308,11 +314,28 @@ public partial class App
                 Background = new SolidColorBrush(r.IsFolder ? Color.FromArgb(alpha, 30, 140, 130) : Color.FromArgb(alpha, 36, 98, 168)) };
             if (t.Width > 64 && t.Height > 44)
                 tile.Content = new TextBlock { Text = r.Title + "\n" + r.Right, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
-            tile.Click += (s, e) => OpenRow(r);
+            tile.Click += (s, e) => { OpenRow(r); if (r.IsFolder) ZoomFrom(t); };
             Canvas.SetLeft(tile, t.X);
             Canvas.SetTop(tile, t.Y);
             map.Children.Add(tile);
         }
+    }
+
+    // Der geöffnete Ordner wächst aus der angeklickten Kachel heraus.
+    void ZoomFrom(Rect tile)
+    {
+        var map = Get<Canvas>("Map");
+        if (!SystemParameters.ClientAreaAnimation || map.ActualWidth < 1 || map.ActualHeight < 1) return;
+        var scale = new ScaleTransform();
+        var move = new TranslateTransform();
+        map.RenderTransform = new TransformGroup { Children = { scale, move } };
+        var time = TimeSpan.FromMilliseconds(320);
+        Func<double, double, DoubleAnimation> to = (from, end) => new DoubleAnimation(from, end, time) { EasingFunction = new CubicEase() };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, to(tile.Width / map.ActualWidth, 1));
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, to(tile.Height / map.ActualHeight, 1));
+        move.BeginAnimation(TranslateTransform.XProperty, to(tile.X, 0));
+        move.BeginAnimation(TranslateTransform.YProperty, to(tile.Y, 0));
+        map.BeginAnimation(UIElement.OpacityProperty, to(0.3, 1));
     }
 
     // „Squarified Treemap“: füllt die Fläche streifenweise mit möglichst quadratischen Kacheln. Werte absteigend sortiert.

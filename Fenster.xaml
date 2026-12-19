@@ -164,6 +164,25 @@
         <TextBlock Grid.Column="1" Text="{Binding Right}" FontSize="16" Foreground="#EAF7F5" VerticalAlignment="Center" Margin="20,0,0,0"/>
       </Grid>
     </DataTemplate>
+    <DataTemplate x:Key="JunkText">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel MaxWidth="860" HorizontalAlignment="Left">
+          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="#EAF7F5"/>
+          <TextBlock x:Name="Note" Text="{Binding Note}" FontSize="12.5" Foreground="#FFB59A" TextWrapping="Wrap" Margin="0,3,0,0"/>
+          <TextBlock Text="{Binding Sub}" FontSize="12.5" Foreground="#C4DAD8" TextWrapping="Wrap" Margin="0,3,0,0"/>
+          <TextBlock Text="{Binding Keep}" FontSize="12.5" Foreground="{StaticResource Aqua}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        </StackPanel>
+        <TextBlock Grid.Column="1" Text="{Binding Right}" FontSize="16" Foreground="#EAF7F5" VerticalAlignment="Center" Margin="20,0,0,0"/>
+      </Grid>
+      <DataTemplate.Triggers><DataTrigger Binding="{Binding Note}" Value="{x:Null}"><Setter TargetName="Note" Property="Visibility" Value="Collapsed"/></DataTrigger></DataTemplate.Triggers>
+    </DataTemplate>
+    <DataTemplate x:Key="JunkRow">
+      <DockPanel Margin="4,11">
+        <Button DockPanel.Dock="Right" Content="{Binding Button}" FontSize="12" Padding="12,6" Margin="16,0,0,0" VerticalAlignment="Center"/>
+        <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Checked}" IsEnabled="{Binding Enabled}" Content="{Binding}" ContentTemplate="{StaticResource JunkText}" AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding Sub}"/>
+      </DockPanel>
+    </DataTemplate>
     <DataTemplate x:Key="CheckRow">
       <StackPanel>
         <TextBlock x:Name="Head" Text="{Binding Head}" Foreground="{StaticResource Aqua}" FontSize="13" Margin="4,16,0,6"/>
@@ -299,6 +318,7 @@
                 <DockPanel><Button x:Name="CsvBtn" DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="Als CSV speichern" FontSize="13" ToolTip="Diese Liste für Excel speichern"/><StackPanel x:Name="DriveList" Orientation="Horizontal"/></DockPanel>
                 <ScrollViewer x:Name="CrumbScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False" Margin="-8,8,0,0"><StackPanel x:Name="CrumbList" Orientation="Horizontal"/></ScrollViewer>
               </StackPanel></Border>
+              <StackPanel x:Name="SortBar" Orientation="Horizontal" Margin="0,8,0,0"/>
             </StackPanel>
             <StackPanel DockPanel.Dock="Bottom" Margin="0,14,8,0">
               <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,0,0,12" AutomationProperties.LiveSetting="Polite"/>
@@ -314,7 +334,13 @@
             </StackPanel>
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition x:Name="MapColumn" Width="0"/></Grid.ColumnDefinitions>
-              <Border x:Name="MapFrame" Grid.Column="1" Margin="12,0,8,0"><Canvas x:Name="Map" ClipToBounds="True"/></Border>
+              <Border x:Name="MapFrame" Grid.Column="1" Margin="12,0,8,0"><DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                  <Button x:Name="MapUp" Content="‹ Zurück" FontSize="12" Padding="12,6" Margin="0,0,12,0" ToolTip="Eine Ebene höher (Rücktaste)"/>
+                  <TextBlock x:Name="MapTitle" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+                <Canvas x:Name="Map" ClipToBounds="True"/>
+              </DockPanel></Border>
               <TextBlock x:Name="Empty" Foreground="{StaticResource Muted}" FontSize="16" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               <ListBox x:Name="Rows" Background="Transparent" BorderThickness="0" Padding="0" Focusable="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                        VirtualizingPanel.ScrollUnit="Pixel" HorizontalContentAlignment="Stretch">

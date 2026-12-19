@@ -299,7 +299,7 @@ public static class Shell
 
 public class Category
 {
-    public string Name, Info, Process;   // Process: muss geschlossen sein
+    public string Name, Deletes, Keeps, Process;   // Process: muss geschlossen sein
     public string[] Roots = new string[0];
     public int MinAgeDays;
     public bool Bin, NeedsAdmin, Preselected = true;
@@ -321,21 +321,39 @@ public class Category
         string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         string[] chromium = { "Cache", "Code Cache", "GPUCache" };
-        const string keep = "Passwörter, Verlauf und Logins bleiben";
-        const string reload = "Wird bei Bedarf neu heruntergeladen";
+        const string webJunk = "Kopien von Bildern und Webseiten, die der Browser zum schnelleren Laden anlegt. Er lädt sie beim nächsten Besuch neu.";
+        const string webKeep = "Passwörter, Lesezeichen, Verlauf, Logins und Downloads.";
         return new List<Category> {
-            new Category { Name = "Temporäre Dateien", Info = "Reste von Programmen, älter als 7 Tage", Roots = In(local, "Temp"), MinAgeDays = 7 },
-            new Category { Name = "Absturzberichte", Info = "Protokolle abgestürzter Programme, älter als 7 Tage", Roots = In(local, "CrashDumps", @"Microsoft\Windows\WER"), MinAgeDays = 7 },
-            new Category { Name = "Chrome-Zwischenspeicher", Info = keep, Process = "chrome", Roots = Profiles(Path.Combine(local, @"Google\Chrome\User Data"), chromium) },
-            new Category { Name = "Edge-Zwischenspeicher", Info = keep, Process = "msedge", Roots = Profiles(Path.Combine(local, @"Microsoft\Edge\User Data"), chromium) },
-            new Category { Name = "Firefox-Zwischenspeicher", Info = keep, Process = "firefox", Roots = Profiles(Path.Combine(local, @"Mozilla\Firefox\Profiles"), "cache2") },
-            new Category { Name = "Discord-Zwischenspeicher", Info = "Chats und Login bleiben", Process = "Discord", Roots = In(Path.Combine(roaming, "discord"), chromium) },
-            new Category { Name = "Grafik-Zwischenspeicher", Info = "Spiele bauen ihn neu auf und laden beim ersten Start etwas länger", Roots = In(local, "D3DSCache", @"NVIDIA\DXCache", @"NVIDIA\GLCache", @"AMD\DxCache"), MinAgeDays = 7, Preselected = false },
-            new Category { Name = "npm-Zwischenspeicher", Info = reload, Process = "node", Roots = In(local, @"npm-cache\_cacache"), Preselected = false },
-            new Category { Name = "pip-Zwischenspeicher", Info = reload, Process = "python", Roots = In(local, @"pip\cache"), Preselected = false },
-            new Category { Name = "Temporäre Windows-Dateien", Info = "Älter als 7 Tage", Roots = In(win, "Temp"), MinAgeDays = 7, NeedsAdmin = true },
-            new Category { Name = "Alte Windows-Update-Downloads", Info = "Älter als 14 Tage", Roots = In(win, @"SoftwareDistribution\Download"), MinAgeDays = 14, NeedsAdmin = true },
-            new Category { Name = "Papierkorb", Info = "Wird endgültig geleert", Bin = true, Preselected = false }
+            new Category { Name = "Temporäre Dateien", Roots = In(local, "Temp"), MinAgeDays = 7,
+                Deletes = "Reste von Installationen und Programmen im Temp-Ordner, die seit über 7 Tagen nicht geändert wurden.",
+                Keeps = "Deine Programme, Dokumente, Bilder und Downloads sowie alles, was neuer ist oder gerade benutzt wird." },
+            new Category { Name = "Absturzberichte", Roots = In(local, "CrashDumps", @"Microsoft\Windows\WER"), MinAgeDays = 7,
+                Deletes = "Fehlerprotokolle, die beim Absturz eines Programms entstanden und über 7 Tage alt sind.",
+                Keeps = "Die Programme selbst und alles, was du darin gespeichert hast." },
+            new Category { Name = "Chrome-Zwischenspeicher", Process = "chrome", Roots = Profiles(Path.Combine(local, @"Google\Chrome\User Data"), chromium), Deletes = webJunk, Keeps = webKeep },
+            new Category { Name = "Edge-Zwischenspeicher", Process = "msedge", Roots = Profiles(Path.Combine(local, @"Microsoft\Edge\User Data"), chromium), Deletes = webJunk, Keeps = webKeep },
+            new Category { Name = "Firefox-Zwischenspeicher", Process = "firefox", Roots = Profiles(Path.Combine(local, @"Mozilla\Firefox\Profiles"), "cache2"), Deletes = webJunk, Keeps = webKeep },
+            new Category { Name = "Discord-Zwischenspeicher", Process = "Discord", Roots = In(Path.Combine(roaming, "discord"), chromium),
+                Deletes = "Kopien von Bildern und Videos aus Chats. Discord lädt sie beim Ansehen neu.",
+                Keeps = "Deine Nachrichten, Server, Freunde, Einstellungen und dein Login." },
+            new Category { Name = "Grafik-Zwischenspeicher", Roots = In(local, "D3DSCache", @"NVIDIA\DXCache", @"NVIDIA\GLCache", @"AMD\DxCache"), MinAgeDays = 7, Preselected = false,
+                Deletes = "Von der Grafikkarte vorberechnete Daten, über 7 Tage alt. Spiele erstellen sie neu und laden beim ersten Start etwas länger.",
+                Keeps = "Deine Spiele, Spielstände und Grafikeinstellungen." },
+            new Category { Name = "npm-Zwischenspeicher", Process = "node", Roots = In(local, @"npm-cache\_cacache"), Preselected = false,
+                Deletes = "Heruntergeladene Pakete für die Programmierung mit Node.js. npm lädt sie bei Bedarf neu.",
+                Keeps = "Deine Projekte und alles, was darin installiert ist." },
+            new Category { Name = "pip-Zwischenspeicher", Process = "python", Roots = In(local, @"pip\cache"), Preselected = false,
+                Deletes = "Heruntergeladene Pakete für die Programmierung mit Python. pip lädt sie bei Bedarf neu.",
+                Keeps = "Deine Projekte und alle installierten Pakete." },
+            new Category { Name = "Temporäre Windows-Dateien", Roots = In(win, "Temp"), MinAgeDays = 7, NeedsAdmin = true,
+                Deletes = "Reste von Windows und Installationen im Windows-Temp-Ordner, über 7 Tage alt.",
+                Keeps = "Windows selbst, deine Programme und alle persönlichen Dateien." },
+            new Category { Name = "Alte Windows-Update-Downloads", Roots = In(win, @"SoftwareDistribution\Download"), MinAgeDays = 14, NeedsAdmin = true,
+                Deletes = "Heruntergeladene Update-Dateien, über 14 Tage alt. Braucht Windows eine davon noch, lädt es sie neu.",
+                Keeps = "Alle bereits installierten Updates." },
+            new Category { Name = "Papierkorb", Bin = true, Preselected = false,
+                Deletes = "Alles, was im Papierkorb liegt, auf allen Laufwerken. Das können auch persönliche Dateien sein.",
+                Keeps = "Alles außerhalb des Papierkorbs. Schau vorher über „Ansehen“ hinein." }
         }.Where(c => c.Bin || c.Roots.Any(Directory.Exists)).ToList();
     }
 }
