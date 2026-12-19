@@ -77,6 +77,8 @@ public class Page
     public string Template = "CheckRow";
     public List<Row> Rows = new List<Row>();
     public Func<Task> Scan, Act;
+    public Func<Task> Drop;             // zweite Aktion für die Auswahl
+    public string DropText;
     public Func<Task> First;            // Suche beim ersten Öffnen, falls es eine andere als Scan ist
     public bool Tried;                  // beim Öffnen schon automatisch gesucht
     public Action Extra;
@@ -127,8 +129,8 @@ public partial class App
         auto = new Page { Title = "Autostart", Intro = "Programme, die mit Windows starten. Ausschalten löscht nichts und lässt sich jederzeit rückgängig machen.",
             Empty = "Keine Autostart-Programme gefunden.", ScanText = "Neu laden", Scan = ScanAuto, Template = "SwitchRow",
             Sorts = new[] { new Sort { Label = "Name", Key = r => r.Title.ToLower() }, new Sort { Label = "An/Aus", Key = r => r.Checked, Down = true } } };
-        bin = new Page { Title = "Papierkorb", Intro = "Wähle aus, was du zurückhaben möchtest. Es kommt an den Ort, an dem es vor dem Löschen lag. Vorhandene Dateien werden dabei nie überschrieben.",
-            ScanText = "Neu laden", ActText = "Wiederherstellen", Scan = ScanBinPage, Act = RestoreChosen,
+        bin = new Page { Title = "Papierkorb", Intro = "Wähle aus, was du zurückhaben oder endgültig löschen möchtest. Wiederhergestelltes kommt an seinen alten Ort, ohne dort etwas zu überschreiben.",
+            ScanText = "Neu laden", ActText = "Wiederherstellen", DropText = "Löschen", ExtraText = "Alles löschen", Scan = ScanBinPage, Act = RestoreChosen, Drop = DeleteChosen, Extra = () => Run(DeleteAll),
             Sorts = new[] { new Sort { Label = "Gelöscht", Key = r => r.Date, Down = true }, new Sort { Label = "Größe", Key = r => r.Bytes, Down = true }, new Sort { Label = "Name", Key = r => r.Title.ToLower() } } };
         apps = new Page { Title = "Programme", Intro = "Installierte Programme. Nach dem Deinstallieren zeigt dir die App, ob Ordner übrig geblieben sind. Apps aus dem Microsoft Store stehen nur in der Windows-Liste.",
             Empty = "Keine Programme gefunden.", ScanText = "Neu laden", ExtraText = "Windows-Liste öffnen", Scan = ScanApps, Extra = () => Start("ms-settings:appsfeatures", ""), Template = "PlainRow", Sorts = Sort.Files() };
@@ -147,6 +149,7 @@ public partial class App
         }
         Btn("ScanBtn").Click += (s, e) => Run(page.Scan);
         Btn("ActBtn").Click += (s, e) => Run(page.Act);
+        Btn("DropBtn").Click += (s, e) => Run(page.Drop);
         Btn("ExtraBtn").Click += (s, e) => page.Extra();
         Btn("CancelBtn").Click += (s, e) => { if (cancel != null) cancel.Cancel(); };
         Btn("QuickBtn").Click += (s, e) => { Get<RadioButton>("Nav2").IsChecked = true; Run(junk.Scan); };
@@ -373,6 +376,9 @@ public partial class App
         int picked = page.Rows.Count(r => r.Checked);
         Get<Border>("Crumbs").IsEnabled = Get<Canvas>("Map").IsEnabled = free;
         Btn("ScanBtn").IsEnabled = Btn("ExtraBtn").IsEnabled = free;
+        Btn("DropBtn").Content = page.DropText;
+        Show(Btn("DropBtn"), page.Drop != null);
+        Btn("DropBtn").IsEnabled = free && page.Scanned && picked > 0;
         Btn("ActBtn").IsEnabled = free && page.Scanned && (page == junk ? bytes > 0 : picked > 0);
         Text("Selected", page.Act != null && page.Scanned && !(page == space && showTypes) ? (page == empty ? picked.ToString("N0") : Core.Size(bytes)) + " ausgewählt" : "");
     }

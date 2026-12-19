@@ -285,7 +285,7 @@ public partial class App
         }
         space.Status = Core.Size(n.Bytes) + " in " + n.Files.ToString("N0") + " Dateien." +
             (tree.Unreadable > 0 ? " " + tree.Unreadable.ToString("N0") + " Ordner waren nicht lesbar" + (admin ? "." : ", als Administrator siehst du mehr.") : "") +
-            (tree.IsBin ? " Zurückholen geht auf der Seite „Papierkorb“, leeren auf der Seite „Datenmüll“." : "");
+            (tree.IsBin ? " Zurückholen und löschen geht auf der Seite „Papierkorb“." : "");
         ShowRows(rows);
     }
 

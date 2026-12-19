@@ -349,6 +349,7 @@
                   <Button x:Name="CancelBtn" Content="Abbrechen" Margin="0,0,10,0"/>
                   <Button x:Name="ScanBtn" Margin="0,0,10,0"/>
                   <Button x:Name="ExtraBtn" Margin="0,0,10,0"/>
+                  <Button x:Name="DropBtn" Margin="0,0,10,0"/>
                   <Button x:Name="ActBtn" Style="{StaticResource Primary}"/>
                 </StackPanel>
                 <TextBlock x:Name="Selected" VerticalAlignment="Center" Foreground="{StaticResource Aqua}" FontSize="16" FontWeight="SemiBold"/>

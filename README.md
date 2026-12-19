@@ -8,7 +8,7 @@ Ein kleines Windows-Programm, das zeigt, was Platz belegt, und erst nach Bestät
 - **Alte große Dateien:** nur die zeigen, die seit über einem Jahr unverändert sind
 - **Leere Ordner** finden und entfernen
 - **Programme** mit Größe anzeigen, deinstallieren und übrig gebliebene Ordner aufräumen
-- **Papierkorb:** Gelöschtes an den alten Ort zurücklegen
+- **Papierkorb:** Gelöschtes an den alten Ort zurücklegen, einzeln endgültig löschen oder alles leeren
 - **Verlauf:** was wurde wann frei, welche Ordner wachsen (bleibt auf dem PC)
 - **Erinnerung**, wenn ein Laufwerk fast voll ist (abschaltbar, anfangs aus)
 - **Autostart:** Programme beim Windows-Start ein- und ausschalten

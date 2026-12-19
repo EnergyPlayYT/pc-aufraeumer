@@ -1,4 +1,4 @@
-﻿// Die Seite „Papierkorb“: gelöschte Dateien ansehen und an ihren alten Ort zurücklegen.
+﻿// Die Seite „Papierkorb“: gelöschte Dateien ansehen, an ihren alten Ort zurücklegen oder endgültig löschen.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -79,6 +79,24 @@ public class BinItem
         return target;
     }
 
+    // Endgültig. Der Merkzettel geht erst, wenn der Inhalt ganz weg ist, sonst bliebe ein Rest unsichtbar liegen.
+    public void Delete()
+    {
+        if (!Path.GetFileName(Content).StartsWith("$R") || !Bins().Contains(Path.GetDirectoryName(Content), StringComparer.OrdinalIgnoreCase)) throw new InvalidOperationException("Liegt nicht im Papierkorb.");
+        Remove(Content);
+        File.Delete(Info);
+    }
+
+    static void Remove(string path)
+    {
+        FileAttributes a = File.GetAttributes(path);
+        bool folder = (a & FileAttributes.Directory) != 0, link = (a & FileAttributes.ReparsePoint) != 0;
+        if (folder && !link) foreach (string e in Directory.GetFileSystemEntries(path)) Remove(e);
+        if (!link && (a & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, a & ~FileAttributes.ReadOnly);
+        // Bei verknüpften Ordnern verschwindet nur die Verknüpfung, nie ihr Ziel.
+        if (folder) Directory.Delete(path, false); else File.Delete(path);
+    }
+
     public static void RefreshIcon() { SHUpdateRecycleBinIcon(); }
 }
 
@@ -91,7 +109,7 @@ public partial class App
             Sub = (i.IsFolder ? "Ordner  ·  " : "") + "gelöscht " + i.Deleted.ToString("dd.MM.yyyy HH:mm") + "  ·  war in " + Path.GetDirectoryName(i.Origin) }).ToList();
         bin.Scanned = true;
         bin.Empty = "Der Papierkorb ist leer.";
-        bin.Status = bin.Rows.Count.ToString("N0") + " Einträge, zusammen " + Core.Size(bin.Rows.Sum(r => r.Bytes)) + ". Endgültig leeren kannst du ihn auf der Seite „Datenmüll“.";
+        bin.Status = bin.Rows.Count.ToString("N0") + " Einträge, zusammen " + Core.Size(bin.Rows.Sum(r => r.Bytes)) + ".";
     }
 
     async Task RestoreChosen()
@@ -117,5 +135,45 @@ public partial class App
         bin.Status = (done == 1 ? "Wiederhergestellt: " + last : done + " von " + chosen.Count + " Einträgen liegen wieder an ihrem alten Ort.") +
             (renamed > 0 ? " Am alten Ort lag schon etwas mit gleichem Namen, deshalb steht bei " + renamed + " jetzt „(wiederhergestellt)“ im Namen." : "") +
             (problem != null ? " Nicht alles hat geklappt: " + problem : "");
+    }
+
+    async Task DeleteChosen()
+    {
+        var chosen = bin.Rows.Where(r => r.Checked).ToList();
+        if (!await Ask(chosen.Count == 1 ? "1 Eintrag endgültig löschen?" : chosen.Count.ToString("N0") + " Einträge endgültig löschen?",
+            string.Join("\n", chosen.Take(10).Select(r => r.Title + " (" + r.Right + ")")) + (chosen.Count > 10 ? "\n… und " + (chosen.Count - 10) + " weitere" : "") + "\n\nDanach lassen sie sich nicht mehr wiederherstellen.",
+            "Endgültig löschen", "Abbrechen")) return;
+        Busy("Lösche endgültig …");
+        string problem = null;
+        List<Row> gone = await Task.Run(() =>
+        {
+            foreach (Row r in chosen)
+                try { ((BinItem)r.Tag).Delete(); }
+                catch (UnauthorizedAccessException) { problem = admin ? "Windows verweigert den Zugriff." : "Dafür fehlen Administratorrechte."; }
+                catch (Exception ex) { problem = ex.Message; }
+            BinItem.RefreshIcon();
+            return chosen.Where(r => !Exists(r.Path)).ToList();
+        });
+        long bytes = gone.Sum(r => r.Bytes);
+        if (gone.Count > 0) Journal.Add("gelöscht", "Papierkorb: " + gone[0].Title + (gone.Count > 1 ? " und " + (gone.Count - 1) + " weitere" : ""), bytes);
+        Stale(history); Stale(junk);
+        await ScanBinPage();
+        bin.Status = gone.Count + " von " + chosen.Count + " Einträgen endgültig gelöscht, " + Core.Size(bytes) + " frei geworden." + (problem != null ? " Nicht alles hat geklappt: " + problem : "");
+    }
+
+    async Task DeleteAll()
+    {
+        await ScanBinPage();   // Seit dem Öffnen der Seite kann etwas dazugekommen sein.
+        if (bin.Rows.Count == 0) return;
+        long bytes = bin.Rows.Sum(r => r.Bytes);
+        int count = bin.Rows.Count;
+        if (!await Ask("Papierkorb ganz leeren?", (count == 1 ? "1 Eintrag" : count.ToString("N0") + " Einträge") + ", zusammen " + Core.Size(bytes) + ", auf allen Laufwerken.\n\nDanach lässt sich nichts davon wiederherstellen.", "Alles löschen", "Abbrechen")) return;
+        Busy("Leere den Papierkorb …");
+        bool done = await Task.Run(() => Shell.EmptyBin());
+        await ScanBinPage();
+        bytes -= bin.Rows.Sum(r => r.Bytes);
+        if (bin.Rows.Count < count) Journal.Add("gelöscht", "Papierkorb", Math.Max(0, bytes));
+        Stale(history); Stale(junk);
+        bin.Status = done && bin.Rows.Count == 0 ? "Der Papierkorb ist leer, " + Core.Size(bytes) + " frei geworden." : "Der Papierkorb ließ sich nicht ganz leeren. Übrig: " + bin.Rows.Count.ToString("N0") + " Einträge.";
     }
 }
