@@ -1,0 +1,580 @@
+﻿// Verbindet Fenster.xaml mit den Funktionen aus Kern.cs.
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Path = System.IO.Path;
+
+public class Row : INotifyPropertyChanged
+{
+    public string Title { get; set; }
+    public string Sub { get; set; }
+    public string Right { get; set; }
+    public string Head { get; set; }    // Überschrift über dem ersten Eintrag einer Gruppe
+    public string Path { get; set; }
+    public string Button { get; set; }  // Beschriftung des Knopfs in der Zeile, null = keiner
+    public string Icon { get; set; }
+    public double Percent { get; set; }
+    public bool IsFolder { get; set; }
+    public bool Pickable { get; set; }  // false: keine Auswahl anbieten (Dateitypen)
+    public bool Enabled { get; set; }
+    public long Bytes;
+    public object Tag;
+    public Action<Row> Changed;
+    bool isChecked;
+
+    public Row() { Enabled = true; Pickable = true; }
+
+    public bool Checked
+    {
+        get { return isChecked; }
+        set { if (isChecked == value) return; isChecked = value; Refresh(); if (Changed != null) Changed(this); }
+    }
+
+    public void SetQuiet(bool value) { isChecked = value; Refresh(); }
+    public void Refresh() { if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs(null)); }
+    public event PropertyChangedEventHandler PropertyChanged;
+}
+
+public class Page
+{
+    public string Title, Intro, Empty, Status = "", ScanText, ExtraText, ActText;
+    public string Template = "CheckRow";
+    public List<Row> Rows = new List<Row>();
+    public Func<Task> Scan, Act;
+    public Action Extra;
+    public bool Scanned;
+}
+
+public partial class App
+{
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    const double Orb = 290;
+    readonly Window win;
+    readonly Page space, junk, big, dup, auto;
+    readonly Page[] pages;
+    readonly bool admin = Machine.IsAdmin;
+    Page page;                          // null = Übersicht
+    string busy;                        // null = frei
+    CancellationTokenSource cancel;
+    TaskCompletionSource<bool> answer;
+
+    T Get<T>(string name) where T : class { return (T)win.FindName(name); }
+    Button Btn(string name) { return Get<Button>(name); }
+    void Text(string name, string value) { Get<TextBlock>(name).Text = value; }
+    static void Show(UIElement e, bool on) { e.Visibility = on ? Visibility.Visible : Visibility.Collapsed; }
+
+    public App()
+    {
+        using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Fenster.xaml"))
+            win = (Window)XamlReader.Load(s);
+
+        space = new Page { Title = "Speicherplatz", Intro = "Klicke auf einen Ordner, um zu sehen, was darin liegt. Ausgewähltes kommt in den Papierkorb.",
+            Empty = "Scanne ein Laufwerk oder wähle einen einzelnen Ordner.", ScanText = "Ordner wählen", ExtraText = "Dateitypen", ActText = "In den Papierkorb",
+            Template = "FolderRow", Scan = PickFolder, Act = DeleteFromFolder, Extra = ToggleTypes };
+        junk = new Page { Title = "Datenmüll", Intro = "Was hier gelöscht wird, ist endgültig weg. Persönliche Dateien sind nicht dabei.",
+            ScanText = "Analysieren", ActText = "Aufräumen", Scan = ScanJunk, Act = CleanJunk, Status = "Noch nicht analysiert." };
+        big = new Page { Title = "Große Dateien", Intro = "Dateien ab 100 MB in deinen persönlichen Ordnern und auf allen weiteren Laufwerken. Ausgewähltes kommt in den Papierkorb.",
+            Empty = "Starte die Suche, um die größten Platzfresser zu sehen.", ScanText = "Suchen", ActText = "In den Papierkorb", Scan = ScanBig, Act = DeleteBig };
+        dup = new Page { Title = "Duplikate", Intro = "Fotos, Videos, Musik, Dokumente, Archive und Installationsdateien ab 1 MB mit exakt gleichem Inhalt. Durchsucht persönliche Ordner und alle weiteren Laufwerke, ohne Programm-, Spiele- und Projektordner.",
+            Empty = "Starte die Suche, um doppelte Dateien zu finden. Das kann einige Minuten dauern.", ScanText = "Suchen", ExtraText = "Kopien auswählen",
+            ActText = "In den Papierkorb", Scan = ScanDup, Act = DeleteDup, Extra = SelectCopies };
+        auto = new Page { Title = "Autostart", Intro = "Programme, die mit Windows starten. Ausschalten löscht nichts und lässt sich jederzeit rückgängig machen.",
+            Empty = "Keine Autostart-Programme gefunden.", ScanText = "Neu laden", Scan = ScanAuto, Template = "SwitchRow" };
+        pages = new[] { null, space, junk, big, dup, auto };
+        junk.Rows = Category.All().Select(c => new Row { Title = c.Name, Sub = Hint(c), Right = "–", Tag = c, Button = "Ansehen", Enabled = !c.NeedsAdmin || admin, Changed = OnPick })
+            .ToList();
+        foreach (Row r in junk.Rows) r.SetQuiet(r.Enabled && ((Category)r.Tag).Preselected);
+
+        for (int i = 0; i < pages.Length; i++)
+        {
+            int n = i;
+            Get<RadioButton>("Nav" + i).Checked += (s, e) => Open(n);
+        }
+        Btn("ScanBtn").Click += (s, e) => Run(page.Scan);
+        Btn("ActBtn").Click += (s, e) => Run(page.Act);
+        Btn("ExtraBtn").Click += (s, e) => page.Extra();
+        Btn("CancelBtn").Click += (s, e) => { if (cancel != null) cancel.Cancel(); };
+        Btn("QuickBtn").Click += (s, e) => { Get<RadioButton>("Nav2").IsChecked = true; Run(junk.Scan); };
+        Btn("AppsBtn").Click += (s, e) => Start("ms-settings:appsfeatures", "");
+        Btn("StorageBtn").Click += (s, e) => Start("ms-settings:storagesense", "");
+        Btn("TaskBtn").Click += (s, e) => Start("taskmgr.exe", "");
+        Btn("AdminBtn").Click += (s, e) => RestartAsAdmin();
+        Btn("MinBtn").Click += (s, e) => win.WindowState = WindowState.Minimized;
+        Btn("MaxBtn").Click += (s, e) => win.WindowState = win.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        Btn("CloseBtn").Click += (s, e) => win.Close();
+        Btn("DialogYes").Click += (s, e) => Answer(true);
+        Btn("DialogNo").Click += (s, e) => Answer(false);
+        Get<ListBox>("Rows").AddHandler(Button.ClickEvent, new RoutedEventHandler((s, e) =>
+        {
+            var b = e.OriginalSource as Button;
+            if (b == null) return;
+            var row = (Row)b.DataContext;
+            if (row.Tag is Category) ViewCategory((Category)row.Tag);
+            else if (b.Name == "OpenRow") OpenRow(row);
+            else if (row.IsFolder) Start("explorer.exe", "\"" + row.Path + "\"");
+            else Start("explorer.exe", "/select,\"" + row.Path + "\"");
+        }));
+        Btn("CsvBtn").Click += (s, e) => ExportCsv();
+        Get<Canvas>("Map").SizeChanged += (s, e) => DrawMap();
+        // Zurück wie im Explorer: Rücktaste oder Zurück-Taste der Maus.
+        win.PreviewKeyDown += (s, e) => { if (e.Key == Key.Back && GoUp()) e.Handled = true; };
+        win.PreviewMouseDown += (s, e) => { if (e.ChangedButton == MouseButton.XButton1 && GoUp()) e.Handled = true; };
+
+        // Maximierte Fenster ohne Rahmen ragen sonst über den Bildschirmrand.
+        win.StateChanged += (s, e) => Get<Grid>("Root").Margin = new Thickness(win.WindowState == WindowState.Maximized ? 7 : 0);
+        win.Closing += (s, e) => { if (busy != null) e.Cancel = true; };
+        win.SourceInitialized += (s, e) => { int round = 2; DwmSetWindowAttribute(new WindowInteropHelper(win).Handle, 33, ref round, 4); };
+
+        Show(Btn("AdminBtn"), !admin);
+        Text("AdminText", admin ? "Läuft als Administrator." : "Einige Windows-Bereiche brauchen Administratorrechte.");
+        Text("FoundText", "Finde heraus, wie viel Platz du gewinnen kannst.");
+        SetUpMotion();
+        win.Loaded += (s, e) => SetUpUpdates();
+        RefreshDrives();
+        Machine.Cpu();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (s, e) => RefreshLive();
+        timer.Start();
+        RefreshLive();
+    }
+
+    string Hint(Category c)
+    {
+        if (c.NeedsAdmin && !admin) return "Nur als Administrator";
+        return c.Blocked ? "Programm ist noch offen, bitte zuerst schließen" : c.Info;
+    }
+
+    // ---------- Übersicht ----------
+
+    void SetUpMotion()
+    {
+        Wave("WaveBack", 11, 0.5, 9, true);
+        Wave("WaveFront", 9, 0, 6, false);
+        if (!SystemParameters.ClientAreaAnimation) return;
+        int i = 0;
+        foreach (Ellipse e in Get<Canvas>("Blobs").Children)
+        {
+            var t = new TranslateTransform();
+            e.RenderTransform = t;
+            t.BeginAnimation(TranslateTransform.XProperty, Drift(i % 2 == 0 ? 130 : -150, 17 + 4 * i));
+            t.BeginAnimation(TranslateTransform.YProperty, Drift(i % 2 == 0 ? 90 : -80, 23 + 3 * i));
+            i++;
+        }
+    }
+
+    static DoubleAnimation Drift(double to, double seconds)
+    {
+        var a = new DoubleAnimation(0, to, TimeSpan.FromSeconds(seconds)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+        Timeline.SetDesiredFrameRate(a, 30);
+        return a;
+    }
+
+    // Eine Welle ist genau so lang wie die Kugel breit, dadurch läuft sie nahtlos durch.
+    void Wave(string name, double height, double phase, double seconds, bool backwards)
+    {
+        var g = new StreamGeometry();
+        using (StreamGeometryContext c = g.Open())
+        {
+            c.BeginFigure(new Point(0, Orb + 40), true, true);
+            for (double x = 0; x <= Orb * 2; x += 5)
+                c.LineTo(new Point(x, height * Math.Sin(2 * Math.PI * (x / Orb + phase))), false, false);
+            c.LineTo(new Point(Orb * 2, Orb + 40), false, false);
+        }
+        var path = Get<System.Windows.Shapes.Path>(name);
+        path.Data = g;
+        var t = new TranslateTransform();
+        path.RenderTransform = t;
+        if (!SystemParameters.ClientAreaAnimation) return;
+        t.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(backwards ? -Orb : 0, backwards ? 0 : -Orb, TimeSpan.FromSeconds(seconds)) { RepeatBehavior = RepeatBehavior.Forever });
+    }
+
+    void RefreshDrives()
+    {
+        var panel = Get<StackPanel>("Drives");
+        panel.Children.Clear();
+        string system = Path.GetPathRoot(Environment.SystemDirectory);
+        foreach (DriveInfo d in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady))
+        {
+            double used = 100.0 * (d.TotalSize - d.TotalFreeSpace) / d.TotalSize;
+            var line = new DockPanel();
+            var right = new TextBlock { Text = Core.Size(d.AvailableFreeSpace) + " frei", Foreground = (Brush)win.FindResource("Muted") };
+            DockPanel.SetDock(right, Dock.Right);
+            line.Children.Add(right);
+            line.Children.Add(new TextBlock { Text = d.Name.TrimEnd('\\') + " " + d.VolumeLabel, TextTrimming = TextTrimming.CharacterEllipsis });
+            var box = new StackPanel();
+            box.Children.Add(line);
+            box.Children.Add(new ProgressBar { Value = used, Margin = new Thickness(0, 8, 0, 0) });
+            string root = d.Name;
+            var open = new Button { Style = (Style)win.FindResource("Flat"), Content = box, Margin = new Thickness(-10, 0, 0, 2), ToolTip = "Ansehen, was den Platz belegt" };
+            open.Click += (s, e) => ViewFolders(root.TrimEnd('\\'), new[] { root });
+            panel.Children.Add(open);
+            if (!d.Name.Equals(system, StringComparison.OrdinalIgnoreCase)) continue;
+
+            Text("OrbValue", used.ToString("0") + " %");
+            Text("OrbLabel", "von " + d.Name.TrimEnd('\\') + " belegt");
+            Text("FreeText", Core.Size(d.AvailableFreeSpace) + " frei");
+            bool full = used > 90;
+            Get<System.Windows.Shapes.Path>("WaveFront").Fill = new LinearGradientBrush(
+                full ? Color.FromArgb(220, 240, 128, 92) : Color.FromArgb(210, 46, 190, 176),
+                full ? Color.FromArgb(230, 130, 44, 40) : Color.FromArgb(230, 12, 72, 104), 90);
+            Get<TranslateTransform>("Level").BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(Orb * (1 - used / 100), TimeSpan.FromSeconds(SystemParameters.ClientAreaAnimation ? 1.6 : 0)) { EasingFunction = new CubicEase() });
+        }
+    }
+
+    void RefreshLive()
+    {
+        double cpu = Machine.Cpu();
+        long used, total;
+        Machine.Memory(out used, out total);
+        Get<ProgressBar>("CpuBar").Value = cpu;
+        Text("CpuText", cpu.ToString("0") + " %");
+        Get<ProgressBar>("RamBar").Value = 100.0 * used / total;
+        Text("RamText", Core.Size(used) + " von " + Core.Size(total));
+    }
+
+    // ---------- Seiten ----------
+
+    void Open(int index)
+    {
+        page = pages[index];
+        var home = Get<Grid>("Home");
+        var list = Get<Border>("ListPage");
+        Show(home, page == null);
+        Show(list, page != null);
+        if (page == null) RefreshDrives();
+        else
+        {
+            Text("PageTitle", page.Title);
+            Text("PageIntro", page.Intro);
+            Render();
+            if (page == auto && !auto.Scanned) Run(auto.Scan);
+        }
+        if (!SystemParameters.ClientAreaAnimation) return;
+        FrameworkElement shown = page == null ? (FrameworkElement)home : list;
+        var t = new TranslateTransform();
+        shown.RenderTransform = t;
+        t.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase() });
+        shown.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
+    }
+
+    void Render()
+    {
+        if (page == null) return;
+        var rows = Get<ListBox>("Rows");
+        rows.ItemTemplate = (DataTemplate)win.FindResource(page.Template);
+        if (rows.ItemsSource != page.Rows) rows.ItemsSource = page.Rows;
+        Text("Empty", page.Rows.Count == 0 ? page.Empty : "");
+        RenderSpace();
+        RenderFooter();
+    }
+
+    void RenderFooter()
+    {
+        Btn("QuickBtn").IsEnabled = busy == null;
+        Btn("AdminBtn").IsEnabled = busy == null;
+        if (page == null) return;
+        bool free = busy == null;
+        Get<ListBox>("Rows").IsEnabled = free;
+        Text("Status", busy ?? page.Status);
+        Btn("ScanBtn").Content = page.ScanText;
+        Btn("ActBtn").Content = page.ActText;
+        Btn("ExtraBtn").Content = page.ExtraText;
+        Show(Btn("CancelBtn"), cancel != null);
+        Show(Btn("ExtraBtn"), page.Extra != null && (page == space ? tree != null : page.Rows.Count > 0));
+        Show(Btn("ActBtn"), page.Act != null && !(page == space && (tree == null || showTypes)));
+        long bytes = page.Rows.Where(r => r.Checked).Sum(r => r.Bytes);
+        Get<Border>("Crumbs").IsEnabled = Get<Canvas>("Map").IsEnabled = free;
+        Btn("ScanBtn").IsEnabled = Btn("ExtraBtn").IsEnabled = free;
+        Btn("ActBtn").IsEnabled = free && page.Scanned && bytes > 0;
+        Text("Selected", page.Act != null && page.Scanned && !(page == space && showTypes) ? Core.Size(bytes) + " ausgewählt" : "");
+    }
+
+    void OnPick(Row r) { RenderFooter(); }
+
+    void Busy(string text) { busy = text; RenderFooter(); }
+
+    async void Run(Func<Task> work)
+    {
+        if (busy != null) return;
+        Page target = page;
+        Busy("Einen Moment …");
+        try { await work(); }
+        catch (OperationCanceledException) { if (target != null) target.Status = "Abgebrochen."; }
+        catch (Exception ex) { if (target != null) target.Status = "Das hat nicht geklappt: " + ex.Message; }
+        cancel = null;
+        busy = null;
+        Render();
+    }
+
+    async Task<T> Cancellable<T>(string text, Func<CancellationToken, T> work)
+    {
+        cancel = new CancellationTokenSource();
+        CancellationToken token = cancel.Token;
+        Busy(text);
+        try { return await Task.Run(() => work(token)); }
+        finally { cancel = null; }
+    }
+
+    // ---------- Datenmüll ----------
+
+    async Task ScanJunk()
+    {
+        long total = 0;
+        foreach (Row r in junk.Rows)
+        {
+            var c = (Category)r.Tag;
+            r.Sub = Hint(c);
+            if (r.Enabled)
+            {
+                Busy("Prüfe: " + c.Name + " …");
+                c.Scan = await Task.Run(() => c.Bin ? Shell.QueryBin() : Core.Scan(c.Roots, c.MinAgeDays));
+                r.Bytes = c.Scan.Bytes;
+                r.Right = Core.Size(r.Bytes);
+                total += r.Bytes;
+            }
+            r.Refresh();
+        }
+        junk.Scanned = true;
+        junk.Status = "Insgesamt " + Core.Size(total) + " gefunden.";
+        Text("FoundText", Core.Size(total) + " Datenmüll gefunden.");
+    }
+
+    async Task CleanJunk()
+    {
+        var chosen = junk.Rows.Where(r => r.Checked && r.Bytes > 0).Select(r => (Category)r.Tag).ToList();
+        var open = chosen.Where(c => c.Blocked).ToList();
+        chosen = chosen.Except(open).ToList();
+        string note = open.Count == 0 ? "" : "\n\nÜbersprungen, weil das Programm noch offen ist:\n" + string.Join("\n", open.Select(c => c.Name));
+        if (chosen.Count == 0) { await Ask("Noch nichts zu löschen", note.Trim(), null, "Verstanden"); return; }
+        if (!await Ask("Endgültig löschen?", string.Join("\n", chosen.Select(c => c.Name + " (" + Core.Size(c.Scan.Bytes) + ")")) + note, "Löschen", "Abbrechen")) return;
+
+        long freed = 0; int skipped = 0; bool binFailed = false;
+        foreach (Category c in chosen)
+        {
+            Busy("Räume auf: " + c.Name + " …");
+            if (c.Bin)
+            {
+                if (await Task.Run(() => Shell.EmptyBin())) freed += c.Scan.Bytes; else binFailed = true;
+                continue;
+            }
+            CleanResult r = await Task.Run(() => Core.Clean(c.Scan, c.MinAgeDays));
+            freed += r.Bytes; skipped += r.Skipped;
+        }
+        await ScanJunk();
+        junk.Status = Core.Size(freed) + " gelöscht." +
+            (skipped > 0 ? " " + skipped.ToString("N0") + " Dateien übersprungen, weil sie benutzt werden oder geschützt sind." : "") +
+            (binFailed ? " Der Papierkorb konnte nicht geleert werden." : "");
+    }
+
+    // ---------- Große Dateien und Duplikate ----------
+
+    // Auf C: nur die persönlichen Ordner, alle weiteren eingebauten Laufwerke komplett.
+    static string[] SearchRoots()
+    {
+        string system = Path.GetPathRoot(Environment.SystemDirectory);
+        return Shell.PersonalFolders().Concat(DriveInfo.GetDrives()
+            .Where(d => d.DriveType == DriveType.Fixed && d.IsReady && !d.Name.Equals(system, StringComparison.OrdinalIgnoreCase)).Select(d => d.Name)).ToArray();
+    }
+
+    Row FileRow(FileInfo f, object tag, string note)
+    {
+        return new Row { Title = f.Name, Sub = note + f.LastWriteTime.ToString("dd.MM.yyyy") + "  ·  " + f.DirectoryName, Right = Core.Size(Core.SizeOnDisk(f)), Bytes = Core.SizeOnDisk(f), Path = f.FullName, Button = "Zeigen", Tag = tag, Changed = OnPick };
+    }
+
+    async Task ScanBig()
+    {
+        string[] roots = SearchRoots();
+        var known = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        big.Rows = await Cancellable("Suche große Dateien …", t => Core.FindBig(roots, 100L << 20, t)
+            .Select(f => FileRow(f, f, Core.BelongsToProgram(f.Directory, roots, known) ? "Gehört zu Programm oder Spiel  ·  " : "")).ToList());
+        big.Scanned = true;
+        big.Empty = "Keine Dateien ab 100 MB gefunden.";
+        big.Status = big.Rows.Count + " Dateien, zusammen " + Core.Size(big.Rows.Sum(r => r.Bytes)) + ".";
+    }
+
+    async Task DeleteBig() { await Recycle(big, big.Rows.Where(r => r.Checked).ToList(), ScanBig); }
+
+    async Task ScanDup()
+    {
+        string[] roots = SearchRoots();
+        var progress = new Progress<string>(s => { if (cancel != null) Busy(s); });
+        List<List<FileInfo>> groups = await Cancellable("Suche doppelte Dateien …", t => Core.FindDuplicates(roots, 1L << 20, t, progress));
+        dup.Rows = new List<Row>();
+        foreach (List<FileInfo> g in groups)
+        {
+            int first = dup.Rows.Count;
+            dup.Rows.AddRange(g.Select(f => FileRow(f, g, "")));
+            dup.Rows[first].Head = g.Count + " gleiche Dateien";
+        }
+        dup.Scanned = true;
+        dup.Empty = "Keine Duplikate gefunden.";
+        dup.Status = groups.Count + " Gruppen. Die Kopien belegen zusammen " + Core.Size(groups.Sum(g => g[0].Length * (g.Count - 1))) + ".";
+    }
+
+    // Behält je Gruppe die älteste Datei.
+    void SelectCopies()
+    {
+        foreach (Row r in dup.Rows) r.SetQuiet(r.Head == null);
+        dup.Status = "Je Gruppe bleibt die älteste Datei erhalten. Prüfe die Auswahl, bevor du löschst.";
+        RenderFooter();
+    }
+
+    async Task DeleteDup()
+    {
+        var chosen = dup.Rows.Where(r => r.Checked).ToList();
+        // Von jeder Gruppe muss eine nicht ausgewählte, unveränderte Datei übrig bleiben.
+        bool safe = await Task.Run(() => dup.Rows.GroupBy(r => r.Tag).Where(g => g.Any(r => r.Checked)).All(g => g.Any(r => !r.Checked && Unchanged(r, (List<FileInfo>)g.Key))));
+        if (!safe)
+        {
+            await Ask("Ein Exemplar muss bleiben", "In mindestens einer Gruppe würde keine Datei übrig bleiben, oder die verbleibende wurde inzwischen geändert. Entferne dort ein Häkchen oder suche neu.", null, "Verstanden");
+            return;
+        }
+        await Recycle(dup, chosen, ScanDup);
+    }
+
+    static bool Unchanged(Row r, List<FileInfo> group)
+    {
+        FileInfo old = group.First(f => f.FullName == r.Path);
+        var now = new FileInfo(r.Path);
+        return now.Exists && now.Length == old.Length && now.LastWriteTimeUtc == old.LastWriteTimeUtc;
+    }
+
+    async Task Recycle(Page p, List<Row> chosen, Func<Task> rescan)
+    {
+        string names = string.Join("\n", chosen.Take(10).Select(r => (r.IsFolder ? "Ordner " : "") + r.Title + " (" + r.Right + ")")) + (chosen.Count > 10 ? "\n… und " + (chosen.Count - 10) + " weitere" : "");
+        if (!await Ask((chosen.Count == 1 ? "1 Eintrag" : chosen.Count + " Einträge") + " in den Papierkorb?", names, "Verschieben", "Abbrechen")) return;
+        Busy("Verschiebe in den Papierkorb …");
+        Shell.ToRecycleBin(new WindowInteropHelper(win).Handle, chosen.Select(r => r.Path));
+        int moved = chosen.Count(r => !Exists(r.Path));
+        await rescan();
+        p.Status = moved + " von " + chosen.Count + " entfernt. Der Platz wird erst frei, wenn du den Papierkorb leerst.";
+    }
+
+    // ---------- Autostart ----------
+
+    async Task ScanAuto()
+    {
+        List<StartupEntry> entries = await Task.Run(() => StartupEntry.All());
+        auto.Rows = entries.Select(e =>
+        {
+            var r = new Row { Title = e.Name, Sub = (e.Machine && !admin ? "Nur als Administrator änderbar  ·  " : "") + e.Command, Tag = e, Enabled = !e.Machine || admin, Changed = ToggleStartup };
+            r.SetQuiet(e.Enabled);
+            return r;
+        }).ToList();
+        auto.Scanned = true;
+        CountStartup();
+    }
+
+    void CountStartup() { auto.Status = auto.Rows.Count(r => r.Checked) + " von " + auto.Rows.Count + " Programmen starten mit Windows."; }
+
+    void ToggleStartup(Row r)
+    {
+        try { ((StartupEntry)r.Tag).Set(r.Checked); CountStartup(); }
+        catch (Exception ex) { r.SetQuiet(!r.Checked); auto.Status = "Konnte nicht geändert werden: " + ex.Message; }
+        RenderFooter();
+    }
+
+    // ---------- Hilfen ----------
+
+    Task<bool> Ask(string title, string text, string yes, string no)
+    {
+        answer = new TaskCompletionSource<bool>();
+        Text("DialogTitle", title);
+        Text("DialogText", text);
+        Show(Btn("DialogYes"), yes != null);
+        Btn("DialogYes").Content = yes;
+        Btn("DialogNo").Content = no;
+        Show(Get<Grid>("Dialog"), true);
+        Btn("DialogNo").Focus();
+        return answer.Task;
+    }
+
+    void Answer(bool yes)
+    {
+        if (answer == null) return;
+        Show(Get<Grid>("Dialog"), false);
+        var a = answer;
+        answer = null;
+        a.SetResult(yes);
+    }
+
+    static bool Start(string file, string args)
+    {
+        try { Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true }); return true; }
+        catch (Win32Exception) { return false; }
+    }
+
+    void RestartAsAdmin()
+    {
+        try { Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location) { UseShellExecute = true, Verb = "runas" }); }
+        catch (Win32Exception) { return; }   // Abfrage abgelehnt
+        win.Close();
+    }
+
+    // Nur zum Prüfen: öffnet alle Seiten, speichert Bilder und beendet sich. Löscht nichts.
+    async Task Preview(string folder)
+    {
+        await Task.Delay(2500); Snap(folder, "0");
+        for (int i = 1; i < pages.Length; i++)
+        {
+            Get<RadioButton>("Nav" + i).IsChecked = true;
+            if (pages[i] == space)
+            {
+                await Task.Delay(300); Snap(folder, "1-leer");
+                ViewFolders("C:", new[] { "C:\\" });
+                while (busy != null) await Task.Delay(100);
+                await Task.Delay(500); Snap(folder, "1-laufwerk");
+                ToggleTypes(); await Task.Delay(300); Snap(folder, "1-typen");
+                OpenFolder(tree.Root.Children.First(c => c.Name == "Users"));
+                for (int k = 0; k < 4 && this.folder.Children.Count > 0; k++) { OpenFolder(this.folder.Children.OrderByDescending(c => c.Bytes).First()); await Task.Delay(300); Snap(folder, "1-tief" + k); }
+            }
+            else if (pages[i] != auto) Run(pages[i].Scan);
+            while (busy != null) await Task.Delay(100);
+            if (pages[i] == dup) SelectCopies();
+            await Task.Delay(500); Snap(folder, i.ToString());
+        }
+        Task<bool> ask = Ask("Endgültig löschen?", "Beispiel (1 GB)\nNoch ein Beispiel (200 MB)", "Löschen", "Abbrechen");
+        await Task.Delay(300); Snap(folder, "dialog");
+        Answer(false);
+        await ask;
+        win.Close();
+    }
+
+    void Snap(string folder, string name)
+    {
+        var root = Get<Grid>("Root");
+        var b = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        b.Render(root);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(b));
+        using (var f = File.Create(Path.Combine(folder, name + ".png"))) png.Save(f);
+    }
+
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        var application = new Application();
+        var app = new App();
+        if (args.Length == 2 && args[0] == "--vorschau") app.win.Loaded += async (s, e) => await app.Preview(args[1]);
+        application.Run(app.win);
+    }
+}
