@@ -1,11 +1,18 @@
-# PC-Aufräumer
+# <img src="Logo.png" width="40" alt=""> PC-Aufräumer
 
 Ein kleines Windows-Programm, das zeigt, was Platz belegt, und erst nach Bestätigung löscht.
 
 - **Speicherplatz:** Ordnergrößen scannen und durchklicken, Kachelansicht, Dateitypen, CSV-Export
 - **Datenmüll:** temporäre Dateien, Absturzberichte, Zwischenspeicher, Papierkorb
 - **Große Dateien** und **Duplikate** finden und in den Papierkorb verschieben
+- **Alte große Dateien:** nur die zeigen, die seit über einem Jahr unverändert sind
+- **Leere Ordner** finden und entfernen
+- **Programme** mit Größe anzeigen, deinstallieren und übrig gebliebene Ordner aufräumen
+- **Papierkorb:** Gelöschtes an den alten Ort zurücklegen
+- **Verlauf:** was wurde wann frei, welche Ordner wachsen (bleibt auf dem PC)
+- **Erinnerung**, wenn ein Laufwerk fast voll ist (abschaltbar, anfangs aus)
 - **Autostart:** Programme beim Windows-Start ein- und ausschalten
+- **Offene Programme** auf Wunsch schließen, auch erzwungen, und das Löschen erneut versuchen
 - **Selbst-Update:** sucht beim Start nach einer neuen Version und installiert sie auf Knopfdruck
 
 ## Installieren
@@ -14,7 +21,7 @@ Ein kleines Windows-Programm, das zeigt, was Platz belegt, und erst nach Bestät
 
 ## Selbst bauen
 
-`bauen.bat` ausführen. Es nutzt den in Windows enthaltenen C#-Compiler.
+`bauen.bat` ausführen. Es nutzt den in Windows enthaltenen C#-Compiler. `logo.ps1` zeichnet das Logo neu.
 
 ## Neue Version veröffentlichen
 

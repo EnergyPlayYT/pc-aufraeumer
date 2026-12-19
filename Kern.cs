@@ -115,6 +115,8 @@ public static partial class Core
 
     static readonly HashSet<string> ProjectDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "node_modules", "dist", "build", "bin", "obj" };
     static readonly HashSet<string> GameDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "steamapps", "Epic Games", "XboxGames", "Riot Games", "GOG Games", "Ubisoft", "EA Games", "Battle.net", "Rockstar Games" };
+    // Darin liegen mehrere Spiele, der Ordner gehört also nicht einem Programm allein.
+    public static bool IsGameLibrary(string path) { return GameDirs.Contains(Path.GetFileName(path.TrimEnd('\\'))); }
     // Ordner direkt auf einem Laufwerk, die Windows oder installierten Programmen gehören.
     static readonly HashSet<string> SystemDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
         "Windows", "Windows.old", "Program Files", "Program Files (x86)", "ProgramData", "WindowsApps", "WpSystem", "System Volume Information", "Recovery" };
@@ -163,6 +165,11 @@ public static partial class Core
             foreach (DirectoryInfo d in dirs) stack.Push(d);
             foreach (FileInfo f in files) yield return f;
         }
+    }
+
+    public static IEnumerable<string> FilesIn(IEnumerable<string> folders)
+    {
+        return Walk(folders, CancellationToken.None, false).Select(f => f.FullName);
     }
 
     public static List<FileInfo> FindBig(IEnumerable<string> roots, long minBytes, CancellationToken token)
@@ -267,10 +274,8 @@ public static class Shell
         if (SHQueryRecycleBin(null, ref i) != 0) return r;
         r.Count = i.Items;
         // Windows zählt auch Platz mit, den Sparse-Dateien (z. B. abgebrochene Downloads) nur vortäuschen. Deshalb selbst messen.
-        string user = WindowsIdentity.GetCurrent().User.Value;
-        string[] bins = DriveInfo.GetDrives().Where(d => d.IsReady).Select(d => Path.Combine(d.Name, "$Recycle.Bin", user)).Where(Directory.Exists).ToArray();
         var scan = new TreeScan();
-        Core.ScanTree(scan, "", bins, CancellationToken.None);
+        Core.ScanTree(scan, "", BinItem.Bins(), CancellationToken.None);
         r.Bytes = scan.Root.Bytes;
         return r;
     }

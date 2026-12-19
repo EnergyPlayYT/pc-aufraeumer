@@ -159,7 +159,7 @@ public static partial class Core
         return ((long)high << 32) | low;
     }
 
-    static bool IsSameOrUnder(string path, string folder)
+    public static bool IsSameOrUnder(string path, string folder)
     {
         return (path.TrimEnd('\\') + "\\").StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
     }
@@ -186,6 +186,7 @@ public partial class App
     void ViewFolders(string name, string[] paths, string mark = null)
     {
         if (busy != null) return;
+        space.Tried = true;   // hier wird gezielt gesucht, nicht automatisch
         Get<RadioButton>("Nav1").IsChecked = true;
         Run(() => ScanFolders(name, paths, mark));
     }
@@ -195,6 +196,7 @@ public partial class App
         if (c.Bin)
         {
             if (busy != null) return;
+            space.Tried = true;
             Get<RadioButton>("Nav1").IsChecked = true;
             Run(() => ScanInto("Papierkorb", (scan, t) => OnShellThread(() => Core.ScanBin(scan, t)), null));
             return;
@@ -221,6 +223,12 @@ public partial class App
         if (error != null) throw new InvalidOperationException(error.Message, error);
     }
 
+    Task ScanSystemDrive()
+    {
+        string drive = Path.GetPathRoot(Environment.SystemDirectory);
+        return ScanFolders(drive.TrimEnd('\\'), new[] { drive });
+    }
+
     Task ScanFolders(string name, string[] paths, string mark = null)
     {
         return ScanInto(name, (scan, t) => Core.ScanTree(scan, name, paths, t), mark);
@@ -236,6 +244,11 @@ public partial class App
         finally { ticker.Stop(); }
         tree = scan;
         space.Scanned = true;
+        if (scan.Root.Path != null && Path.GetDirectoryName(scan.Root.Path) == null)
+        {
+            await Task.Run(() => Journal.SaveScan(scan.Root, admin, DateTime.Today));
+            Stale(history);
+        }
         space.Empty = scan.IsBin ? "Der Papierkorb ist leer." : "Dieser Ordner ist leer.";
         OpenFolder(tree.Root);
         Row found = mark == null ? null : space.Rows.FirstOrDefault(r => mark.Equals(r.Path, StringComparison.OrdinalIgnoreCase));
@@ -272,7 +285,7 @@ public partial class App
         }
         space.Status = Core.Size(n.Bytes) + " in " + n.Files.ToString("N0") + " Dateien." +
             (tree.Unreadable > 0 ? " " + tree.Unreadable.ToString("N0") + " Ordner waren nicht lesbar" + (admin ? "." : ", als Administrator siehst du mehr.") : "") +
-            (tree.IsBin ? " Leeren kannst du den Papierkorb auf der Seite „Datenmüll“." : "");
+            (tree.IsBin ? " Zurückholen geht auf der Seite „Papierkorb“, leeren auf der Seite „Datenmüll“." : "");
         ShowRows(rows);
     }
 
@@ -294,7 +307,7 @@ public partial class App
     {
         if (answer != null || busy != null) return;
         bool bin = tree != null && tree.IsBin && folder.Parent == null;
-        Ask(r.Title, "Größe: " + r.Right + "\nGeändert: " + r.Date.ToString("dd.MM.yyyy HH:mm") + "\n" + (bin ? "Papierkorb, " + r.Sub : "Ordner: " + Path.GetDirectoryName(r.Path)), null, "Schließen");
+        Choose(r.Title, "Größe: " + r.Right + "\nGeändert: " + r.Date.ToString("dd.MM.yyyy HH:mm") + "\n" + (bin ? "Papierkorb, " + r.Sub : "Ordner: " + Path.GetDirectoryName(r.Path)), null, null, "Schließen");
         if (r.Bytes == 0 || r.Bytes > 60 << 20 || !new[] { ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".ico" }.Contains(Path.GetExtension(r.Path).ToLowerInvariant())) return;
         try
         {

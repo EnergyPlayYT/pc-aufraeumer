@@ -77,10 +77,10 @@
     </Style>
 
     <Style x:Key="Nav" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="#C4DAD8"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,0,6"/>
+      <Setter Property="Foreground" Value="#C4DAD8"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,0,2"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-        <Border x:Name="B" CornerRadius="16" Padding="16,12" Background="#01FFFFFF" BorderThickness="1" BorderBrush="Transparent">
+        <Border x:Name="B" CornerRadius="14" Padding="16,8" Background="#01FFFFFF" BorderThickness="1" BorderBrush="Transparent">
           <StackPanel Orientation="Horizontal">
             <TextBlock x:Name="I" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="30" VerticalAlignment="Center"/>
             <ContentPresenter VerticalAlignment="Center"/>
@@ -196,6 +196,19 @@
         <DataTrigger Binding="{Binding Button}" Value="{x:Null}"><Setter TargetName="Show" Property="Visibility" Value="Collapsed"/></DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
+    <DataTemplate x:Key="PlainRow">
+      <StackPanel>
+        <TextBlock x:Name="Head" Text="{Binding Head}" Foreground="{StaticResource Aqua}" FontSize="13" Margin="4,16,0,6"/>
+        <DockPanel Margin="4,9">
+          <Button x:Name="Show" DockPanel.Dock="Right" Content="{Binding Button}" FontSize="12" Padding="12,6" Margin="16,0,0,0" VerticalAlignment="Center"/>
+          <ContentControl Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource RowText}"/>
+        </DockPanel>
+      </StackPanel>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Head}" Value="{x:Null}"><Setter TargetName="Head" Property="Visibility" Value="Collapsed"/></DataTrigger>
+        <DataTrigger Binding="{Binding Button}" Value="{x:Null}"><Setter TargetName="Show" Property="Visibility" Value="Collapsed"/></DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
     <DataTemplate x:Key="FolderRow">
       <DockPanel Margin="4,3">
         <CheckBox x:Name="Pick" Style="{StaticResource Check}" IsChecked="{Binding Checked}" IsEnabled="{Binding Enabled}" VerticalAlignment="Center" Margin="0,0,-12,0" AutomationProperties.Name="{Binding Title}"/>
@@ -232,7 +245,10 @@
 
     <Grid>
       <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition/></Grid.RowDefinitions>
-      <TextBlock Text="PC-Aufräumer" Margin="28,0" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13"/>
+      <StackPanel Orientation="Horizontal" Margin="26,0" VerticalAlignment="Center" HorizontalAlignment="Left">
+        <Image x:Name="Logo" Width="24" Height="24" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <TextBlock Text="PC-Aufräumer" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13"/>
+      </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
         <Button x:Name="MinBtn" Style="{StaticResource Caption}" Content="&#xE921;" ToolTip="Minimieren"/>
         <Button x:Name="MaxBtn" Style="{StaticResource Caption}" Content="&#xE922;" ToolTip="Maximieren"/>
@@ -255,7 +271,11 @@
               <RadioButton x:Name="Nav2" Style="{StaticResource Nav}" Tag="&#xE74D;" Content="Datenmüll"/>
               <RadioButton x:Name="Nav3" Style="{StaticResource Nav}" Tag="&#xE8A5;" Content="Große Dateien"/>
               <RadioButton x:Name="Nav4" Style="{StaticResource Nav}" Tag="&#xE8C8;" Content="Duplikate"/>
+              <RadioButton x:Name="Nav8" Style="{StaticResource Nav}" Tag="&#xE8B7;" Content="Leere Ordner"/>
+              <RadioButton x:Name="Nav7" Style="{StaticResource Nav}" Tag="&#xE71D;" Content="Programme"/>
               <RadioButton x:Name="Nav5" Style="{StaticResource Nav}" Tag="&#xE7E8;" Content="Autostart"/>
+              <RadioButton x:Name="Nav6" Style="{StaticResource Nav}" Tag="&#xE7A7;" Content="Papierkorb"/>
+              <RadioButton x:Name="Nav9" Style="{StaticResource Nav}" Tag="&#xE81C;" Content="Verlauf"/>
             </StackPanel>
           </DockPanel>
         </Border>
@@ -298,11 +318,13 @@
             <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="22,20,14,12" Margin="0,16">
               <DockPanel>
                 <TextBlock DockPanel.Dock="Top" Text="Laufwerke" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                <CheckBox x:Name="Remind" DockPanel.Dock="Bottom" Style="{StaticResource Switch}" Margin="0,10,8,6" AutomationProperties.Name="Erinnern, wenn ein Laufwerk fast voll ist">
+                  <TextBlock Text="Erinnern, wenn ein Laufwerk fast voll ist" FontSize="13" Foreground="#C4DAD8" TextWrapping="Wrap"/>
+                </CheckBox>
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Drives" Margin="0,0,8,0"/></ScrollViewer>
               </DockPanel>
             </Border>
             <StackPanel Grid.Row="2">
-              <Button x:Name="AppsBtn" Content="Programme deinstallieren" Margin="0,0,0,8"/>
               <Button x:Name="StorageBtn" Content="Windows-Speicher öffnen" Margin="0,0,0,8"/>
               <Button x:Name="TaskBtn" Content="Task-Manager öffnen"/>
             </StackPanel>
@@ -357,13 +379,14 @@
     </Grid>
 
     <Grid x:Name="Dialog" Visibility="Collapsed" Background="#B8030A0D" KeyboardNavigation.TabNavigation="Cycle">
-      <Border Style="{StaticResource Panel}" Background="#122429" Width="500" VerticalAlignment="Center" Padding="30,26">
+      <Border Style="{StaticResource Panel}" Background="#122429" Width="560" VerticalAlignment="Center" Padding="30,26">
         <StackPanel>
           <TextBlock x:Name="DialogTitle" Style="{StaticResource H1}" FontSize="22" TextWrapping="Wrap"/>
           <Image x:Name="DialogImage" MaxHeight="280" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,14,0,0" Visibility="Collapsed"/>
           <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto" Margin="0,12,0,24"><TextBlock x:Name="DialogText" TextWrapping="Wrap" LineHeight="22" Foreground="#C4DAD8"/></ScrollViewer>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="DialogNo" IsCancel="True" Margin="0,0,10,0"/>
+            <Button x:Name="DialogAlt" Margin="0,0,10,0"/>
             <Button x:Name="DialogYes" Style="{StaticResource Primary}"/>
           </StackPanel>
         </StackPanel>
